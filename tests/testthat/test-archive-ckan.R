@@ -81,7 +81,7 @@ test_that("ckan_info, cran_info and icpsr_info return a table of links with the 
       if (grepl("package_show", u)) return(json(list(result = list(title = "A CKAN dataset"))))
       json(list(data = list(attributes = list(titles = list(list(title = "An ICPSR deposit"))))))
     }),
-    .seq_get = function(url) '{"Package":"Reol","Title":"A CRAN package"}')
+    .seq_fetch = function(url) list(text = '{"Package":"Reol","Title":"A CRAN package"}', unreachable = FALSE))
   cases <- list(
     ckan_info = c("https://data.cnra.ca.gov/dataset/statewide-crop-mapping", "A CKAN dataset", ".ckan"),
     cran_info = c("https://CRAN.R-project.org/package=Reol", "A CRAN package", ".cran"),

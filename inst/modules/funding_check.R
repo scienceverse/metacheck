@@ -157,7 +157,7 @@ funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE, llm = 
   if (nrow(table_shown)) {
     report <- c(
       "The following funding statement was detected:",
-      scroll_table(table_shown$text),
+      scroll_table(table_shown$text, maxchars = 1000),
       report_funders
     )
     summary_text <- "A funding statement was detected."

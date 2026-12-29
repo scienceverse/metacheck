@@ -18,6 +18,36 @@ test_that("data_read_head reads delimited text and detects the delimiter", {
   expect_equal(nrow(dft), 2)
 })
 
+test_that("a long text on one line is not read as a table (#908)", {
+  text <- strrep("once upon a time there was a caf\u00e9 in the old town ", 3000)
+  write_file <- function(content, ext = ".txt") {
+    f <- withr::local_tempfile(fileext = ext, .local_envir = parent.frame())
+    writeBin(charToRaw(enc2utf8(content)), f)
+    f
+  }
+  book <- write_file(text)
+  expect_true(.is_one_line_text(book))
+  expect_null(data_read_head(book))
+  expect_null(.data_read_file(book)$tables[[1]])
+  expect_true(is.na(txt_classify_content(book)))
+  expect_false(.bh_is_trial_level_file(book))
+  expect_equal(.task_file_columns(book), character(0))
+
+  # a line break or a separator near the start: read as before
+  expect_false(.is_one_line_text(write_file(paste0("text\n", text))))
+  wide <- write_file(paste0(paste0("column_", 1:12000, collapse = ","), "\n",
+                            paste(1:12000, collapse = ","), "\n"), ".csv")
+  expect_gt(file.size(wide), 100000)
+  expect_false(.is_one_line_text(wide))
+  expect_equal(ncol(data_read_head(wide)), 12000)
+
+  # a small file, another format and a missing file
+  expect_false(.is_one_line_text(write_file("one line of text")))
+  expect_false(.is_one_line_text(write_file(text, ".md")))
+  expect_false(.is_one_line_text("no_such_file.txt"))
+  expect_false(.is_one_line_text(NA_character_))
+})
+
 test_that("data_read_head finds the delimiter when column names hold commas", {
   # the comma was chosen because it occurs most often in the first line, so
   # the file was read as one column and none of its columns was checked

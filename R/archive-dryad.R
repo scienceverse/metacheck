@@ -294,8 +294,8 @@ dryad_info <- function(dryad_url, id_col = 1, pb = NULL, cache = FALSE) {
   resp <- .batch_query(api_url, msg = NULL, req_func = .dryad_headers)[[1]]
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    warning(dryad_doi, " could not be found on Dryad", call. = FALSE)
-    obj$error <- "unfound"
+    obj$error <- .unread_reason(resp)
+    .unread_warning(dryad_doi, obj$error, "Dryad")
     return(obj)
   }
 
@@ -677,8 +677,7 @@ dryad_auth <- function(client_id = NULL, client_secret = NULL,
 #'
 #' You can limit downloads to only files under a specific size (defaults to
 #' 100 MB) and to a maximum download size (defaults to 500 MB): the smallest
-#' files are kept while they fit and the rest omitted, as in
-#' [download_repo_files()]. Omitted files will be listed as messages in
+#' files are kept while they fit and the rest omitted. Omitted files will be listed as messages in
 #' verbose mode, and included in the returned data frame with the `downloaded`
 #' column value set to FALSE.
 #'

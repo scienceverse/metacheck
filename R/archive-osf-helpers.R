@@ -103,7 +103,7 @@ osf_pat <- function(pat = NULL) {
   req <- httr2::request(probe) |>
     httr2::req_error(is_error = \(r) FALSE)  |>
     httr2::req_timeout(15) |>
-    httr2::req_retry(max_tries = 2, retry_on_failure = TRUE) |>
+    .req_retry(max_tries = 2, retry_on_failure = TRUE) |>
     # no User-Agent of our own, as in .osf_headers()
     httr2::req_headers(Accept = "application/vnd.api+json")
 
@@ -599,7 +599,7 @@ osf_pat <- function(pat = NULL) {
       # the listing cache does not keep it (.repo_info_ok(), #501)
       return(data.frame(osf_id = id, osf_type = "too many requests",
                         error = limit))
-    } else if (sc >= 500) {
+    } else if (!sc %in% c(404, 410)) {
       # The OSF API is down or overloaded (an outage answered every request
       # with HTTP 503 on 2026-10-17): that says nothing about whether the
       # project exists, so it is not reported as "could not be found", and is

@@ -137,9 +137,13 @@ individually (the rest of the repository still downloads); \code{max_download_si
 is a budget per repository, for everything its download folder holds. From
 the repository's full listing (\code{repo_listing}, else the rows of \code{files}),
 the files of the kinds the checks download (code, tabular data, codebooks
-and readmes, text files, archives) are chosen smallest first, none over
-\code{max_file_size}, until the budget is reached. The same listing and limits
-give the same choice in every call, whichever check calls and in whatever
+and readmes, text files, archives) are chosen, none over \code{max_file_size},
+until the budget is reached: first the code that the checks read, readmes and
+codebooks, then tabular data, the output files of programs such as SPSS and
+Stata and other code (such as JavaScript), then the rest, and the smallest
+first within each of these groups. Files in folders of installed software,
+such as \code{node_modules}, are not chosen. The same listing and limits give
+the same choice in every call, whichever check calls and in whatever
 order, so code files cannot be crowded out by data files fetched earlier.
 A requested file outside that choice (another kind, or one of unknown size)
 is downloaded only from what is left of the budget after the whole choice.

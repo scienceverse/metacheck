@@ -565,7 +565,7 @@ test_that("report_qmd", {
   modules <- "stat_p_nonsig"
   mo <- report_module_run(paper, modules)
   report_text <- report_qmd(mo, paper)
-  expect_true(grepl("MetaCheck Report", report_text))
+  expect_true(grepl("Metacheck Report", report_text))
   expect_true(grepl(paper$info$title, report_text))
 
   mi <- module_info(modules)

@@ -44,7 +44,7 @@ all_p_values <- function(paper, llm = llm_use()) {
   cols <- c("text", "expanded")
   report_table <- text_expand(p, paper)[, cols]
   names(report_table) <- c("Text", "Sentence")
-  report_table_code <- scroll_table(report_table, colwidths = c("5em", NA))
+  report_table_code <- scroll_table(report_table, colwidths = c("5em", NA), maxchars = 1000)
   explan <- "This will catch most comparators like =<>~≈≠≤≥≪≫ and most versions of scientific notation like 5.0 x 10^-2, 5.0e-2, 5E-2 or 10^-15, and a p with a correction name such as pFWE or p adj. If you find any formats that are not correctly handled by this function, please contact debruine@gmail.com."
   report <- c(report_table_code, explan)
 

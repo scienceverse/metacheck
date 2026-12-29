@@ -165,9 +165,10 @@
     stop("the Elsevier XML has no article text (originalText), only its metadata",
          call. = FALSE)
   }
-  head <- .xml_first(art, "./head")
+  # a short article (an editorial, a correction) has a simple-head and -tail
+  head <- .xml_first(art, "./head | ./simple-head | ./book-review-head")
   body <- .xml_first(art, "./body")
-  tail <- .xml_first(art, "./tail")
+  tail <- .xml_first(art, "./tail | ./simple-tail")
   floats <- .xml_first(art, "./floats")
   esc <- .tei_esc
   wrap <- .xml_wrap
@@ -310,12 +311,12 @@
     wrap("copyright-statement", .xml_text1(core, "./copyright")),
     if (!inherits(cr, "xml_missing") && !is.na(xml2::xml_attr(cr, "year"))) wrap("copyright-year", xml2::xml_attr(cr, "year")) else "",
     if (!inherits(cr, "xml_missing")) wrap("copyright-holder", .tei_squish(xml2::xml_text(cr))) else "")
-  editors <- vapply(.xml_all(head, "./miscellaneous"), \(m) {
+  header_notes <- vapply(.xml_all(head, "./miscellaneous"), \(m) {
     t <- .tei_squish(xml2::xml_text(m))
-    if (!grepl("^(handling|associate|action|guest)? ?editor", t, ignore.case = TRUE)) return("")
-    sprintf("<fn fn-type=\"edited-by\"><p>%s</p></fn>", esc(t))
+    if (!nzchar(t)) return("")
+    is_editor <- grepl("^(handling|associate|action|guest)? ?editor", t, ignore.case = TRUE)
+    sprintf("<fn fn-type=\"%s\"><p>%s</p></fn>", if (is_editor) "edited-by" else "other", esc(t))
   }, character(1))
-  editors <- editors[nzchar(editors)]
   funders <- vapply(.xml_all(xml, "//funding-list/funding"), \(f) {
     name <- .xml_text1(f, "./funding-agency")
     if (!nzchar(name)) name <- .xml_text1(f, "./funding-agency-matched-string")
@@ -354,8 +355,23 @@
     paste0("<abstract>", paste(vapply(xml2::xml_children(main[[1]]), as.character, character(1)), collapse = ""), "</abstract>")
   } else ""
 
+  # the notes about the authors and the article: footnotes to the title,
+  # correspondence, footnotes to the authors ----
+  # (a correspondence may repeat its text as a tagged address: only the text)
+  corresp <- vapply(.xml_all(head, "./author-group/correspondence"), \(n) {
+    sprintf("<corresp>%s%s</corresp>", wrap("label", .xml_text1(n, "./label")),
+            esc(.xml_text1(n, "./text")))
+  }, character(1))
+  for (n in .xml_all(head, "./article-footnote")) xml2::xml_set_name(n, "fn")
+  author_fns <- vapply(.xml_all(head, "./fn | ./author-group/fn"), as.character, character(1))
+  author_notes <- paste(c(corresp, author_fns, header_notes), collapse = "")
+
   # statements and back matter
   back <- character(0)
+  for (b in .xml_all(tail, "./biography")) {
+    xml2::xml_set_name(b, "bio")
+    back <- c(back, as.character(b))
+  }
   stmt <- function(nodes, type) {
     vapply(nodes, \(n) {
       xml2::xml_set_name(n, "sec")
@@ -426,7 +442,7 @@
     if (nzchar(pmid)) sprintf("<article-id pub-id-type=\"pmid\">%s</article-id>", esc(pmid)) else "",
     "<title-group><article-title>", title, "</article-title></title-group>",
     "<contrib-group>", paste(contribs, collapse = ""), "</contrib-group>", paste(affs, collapse = ""),
-    if (length(editors)) paste0("<author-notes>", paste(editors, collapse = ""), "</author-notes>") else "",
+    if (nzchar(author_notes)) paste0("<author-notes>", author_notes, "</author-notes>") else "",
     pub_date_xml, wrap("volume", ct("volume")), wrap("issue", ct("issueIdentifier")),
     wrap("fpage", ct("startingPage")), wrap("lpage", ct("endingPage")),
     history,

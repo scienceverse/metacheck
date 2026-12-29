@@ -253,6 +253,15 @@
   doc
 }
 
+# The error for a page without a record. `missing` is a pattern of the words
+# on the page a registry gives for a number it does not have; any other page
+# without a record, such as a notice of maintenance or a firewall's page,
+# does not say that there is no such record (#974)
+.prereg_no_record <- function(doc, name, missing) {
+  if (grepl(missing, xml2::xml_text(doc), perl = TRUE)) paste("not found on", name) else
+    paste0(name, " gave a page without a registration")
+}
+
 # The rows of `ids` in a Parquet file (the column `column` holds them). The
 # range lets arrow skip the row groups that hold none of them, in a file
 # sorted by that column; arrow compares text by its bytes, hence the sort by

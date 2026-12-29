@@ -165,9 +165,11 @@ github_info <- function(repo, recursive = FALSE) {
 #' @export
 #'
 #' @examples
+#' \dontrun{
 #' github_repo("scienceverse/metacheck")
 #' github_repo("https://github.com/scienceverse/metacheck/")
 #' github_repo("https://github.com/scienceverse/metacheck.git")
+#' }
 github_repo <- function(repo) {
   if (length(repo) == 0) {
     return(NULL)
@@ -190,6 +192,9 @@ github_repo <- function(repo) {
     httr2::req_perform()
 
   if (httr2::resp_status(resp) != 200) {
+    # any status but 404 says nothing about the repository (#974)
+    reason <- .unread_reason(resp)
+    if (reason != "unfound") .unread_warning(simple_repo, reason, "github.com")
     return(NULL)
   }
 
@@ -430,7 +435,7 @@ github_files <- function(repo, dir = "",
 #' to protect against at this stage. What a repository's size does limit is how
 #' much of it is DOWNLOADED, and that is handled downstream by
 #' \code{download_repo_files()}'s per-file and per-repository budgets, which
-#' fill smallest-file-first up to the cap and report what was omitted.
+#' fill up to the cap, code first, and report what was omitted.
 #'
 #' The one case that still refuses is GitHub's own hard API limit: a tree with
 #' more than 100,000 entries comes back flagged \code{truncated}, meaning the
@@ -506,7 +511,7 @@ github_tree_files <- function(repo) {
                 default_branch = NA_character_, license = NA_character_))
   }
   if (is.null(meta_resp) || httr2::resp_status(meta_resp) != 200) {
-    return(.github_crawl(repo, "main", NA_character_))
+    return(.github_crawl(repo, "main", NA_character_, .unread_reason(meta_resp)))
   }
 
   meta           <- httr2::resp_body_json(meta_resp)
@@ -547,7 +552,10 @@ github_tree_files <- function(repo) {
                 default_branch = default_branch, license = license, info = info))
   }
   if (is.null(tree_resp) || httr2::resp_status(tree_resp) != 200) {
-    crawled <- .github_crawl(repo, default_branch, license)
+    # 404 and 409 are GitHub's answers for a repository without any commit
+    empty <- !is.null(tree_resp) && httr2::resp_status(tree_resp) %in% c(404, 409)
+    crawled <- .github_crawl(repo, default_branch, license,
+                             if (!empty) .unread_reason(tree_resp))
     crawled$info <- info
     return(crawled)
   }
@@ -668,13 +676,21 @@ github_tree_files <- function(repo) {
 # The /contents/ crawl of github_files(), for when the tree could not be
 # fetched. A crawl that GitHub's limit stopped is "not listed", like the tree
 # requests above, rather than a repository without files.
-.github_crawl <- function(repo, default_branch, license) {
+.github_crawl <- function(repo, default_branch, license, failed = NULL) {
   files_df <- tryCatch(github_files(repo, recursive = TRUE), error = \(e) NULL)
   problem <- .key_problem("github")
   if (is.null(files_df) && identical(problem$problem, "limit")) {
     return(list(gated = TRUE, files = NULL,
                 reason = paste0("API rate limit exhausted: ",
                                 .key_problem_message("github", "limit", problem$until)),
+                default_branch = default_branch, license = license))
+  }
+  # `failed`: why the request before the crawl gave no list. When the crawl
+  # gives none either, the repository is not listed, rather than empty (#974)
+  if (is.null(files_df) && !is.null(failed)) {
+    return(list(gated = TRUE, files = NULL,
+                reason = if (failed == "unreachable") "GitHub did not answer" else
+                  paste("GitHub answered", failed),
                 default_branch = default_branch, license = license))
   }
   list(gated = FALSE, reason = NA_character_, files = files_df,

@@ -453,12 +453,15 @@ dspace7_links <- function(paper) {
 # second time anyway, because query parameters such as `embed` do not
 # survive the redirect. Reading the uuid from the Location header instead
 # saves that download. A 200 answer (an installation that does not
-# redirect) is read the same way the followed redirect used to be.
+# redirect) is read the same way the followed redirect used to be. NA when
+# there is none, with the reason (see .unread_reason()) as its attribute
+# "error".
 .dspace7_find_uuid <- function(host, handle) {
   url <- paste0("https://", host, "/server/api/pid/find?id=",
                 utils::URLencode(handle, reserved = TRUE))
   resp <- .json_get(url, get = "response", follow = FALSE)
-  if (is.null(resp)) return(NA_character_)
+  none <- structure(NA_character_, error = .unread_reason(resp))
+  if (is.null(resp)) return(none)
 
   status <- httr2::resp_status(resp)
   uuid_pat <- "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -471,7 +474,7 @@ dspace7_links <- function(paper) {
     found <- tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
     return(found$uuid %empty_or% NA_character_)
   }
-  NA_character_
+  none
 }
 
 # One item, with its bundles and their bitstreams embedded, in a single
@@ -480,11 +483,11 @@ dspace7_links <- function(paper) {
 # together (previously three requests: the item, /bundles, and the ORIGINAL
 # bundle's /bitstreams), and embed.size=bundles/bitstreams=200 (accepted,
 # though not documented) raises the embedded bitstream page from DSpace's
-# default 20 to 200.
+# default 20 to 200. Returns the item as `json` and, when it could not be
+# read, the reason as `error` (see .json_answer()).
 .dspace7_item <- function(host, uuid) {
-  .dspace7_rest(paste0("/core/items/", uuid,
-                       "?embed=bundles/bitstreams&embed.size=bundles/bitstreams=200"),
-                host = host)
+  .json_answer(paste0("https://", host, "/server/api/core/items/", uuid,
+                      "?embed=bundles/bitstreams&embed.size=bundles/bitstreams=200"))
 }
 
 # Every bitstream of one bundle. A bitstream listing is a page (20 by
@@ -543,18 +546,25 @@ dspace7_links <- function(paper) {
   obj <- data.frame(dspace7_host = host)
 
   item <- NULL
+  reason <- NA_character_
   if (!is.na(uuid) && nzchar(uuid)) {
-    item <- .dspace7_item(host, uuid)
+    answer <- .dspace7_item(host, uuid)
+    item <- answer$json
+    reason <- answer$error
   }
   if (is.null(item) && !is.na(handle) && nzchar(handle)) {
     found_uuid <- .dspace7_find_uuid(host, handle)
     if (!is.na(found_uuid)) {
-      item <- .dspace7_item(host, found_uuid)
+      answer <- .dspace7_item(host, found_uuid)
+      item <- answer$json
+      reason <- answer$error
+    } else {
+      reason <- attr(found_uuid, "error") %||% NA_character_
     }
   }
   if (is.null(item) || is.null(item$uuid)) {
-    warning(host, " (", item_label, ") could not be found", call. = FALSE)
-    obj$error <- "unfound"
+    obj$error <- if (is.na(reason)) "unfound" else reason
+    .unread_warning(paste0(host, " (", item_label, ")"), obj$error)
     return(obj)
   }
   obj$dspace7_uuid <- item$uuid

@@ -106,7 +106,7 @@ test_that(".report_checklist_qmd", {
   # several modules: metacheck's title
   mo2 <- checklist_mo("other", "Other", "green", summary_text = "Fine.")
   txt <- .report_checklist_qmd(list(my_check = mo, other = mo2), paper)
-  expect_match(txt, "<h1>MetaCheck Report</h1>", fixed = TRUE)
+  expect_match(txt, "<h1>Metacheck Report</h1>", fixed = TRUE)
 
   # the DOI of the paper is named; a paper whose info table has no rows
   # stopped the report ("missing value where TRUE/FALSE needed") (R-5)

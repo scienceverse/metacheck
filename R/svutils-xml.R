@@ -135,6 +135,10 @@
     regmatches(xml_text, at) <- list(addresses[n])
   }
 
+  # the Greek letters of mathematical alphabets, after the repairs (see
+  # .plain_letters())
+  xml_text <- .plain_letters(xml_text)
+
   xml2::read_xml(xml_text) |>
     xml2::xml_ns_strip() #strip tei namsapce to make find simpler
 }
@@ -163,15 +167,50 @@
     gsub("[\uFF1E\u02C3]", gt, x = _, perl = TRUE) |>
     gsub("\uFF1D", "=", x = _, fixed = TRUE) |>
     gsub("[\u2A7D\u2266]", "\u2264", x = _, perl = TRUE) |>
-    gsub("[\u2A7E\u2267]", "\u2265", x = _, perl = TRUE)
+    gsub("[\u2A7E\u2267]", "\u2265", x = _, perl = TRUE) |>
+    .plain_letters(greek = FALSE)
+}
+
+#' Write mathematical letters and digits as the ordinary ones
+#'
+#' Some papers set their statistics in the letters of Unicode's mathematical
+#' alphabets: an italic "p" in "p = .071" is then the character U+1D45D, which
+#' no search for "p" matches, so its p-values, test statistics and effect sizes
+#' were not found. Every letter and digit of these alphabets (bold, italic,
+#' script, double-struck and so on, Latin and Greek) becomes the ordinary one.
+#'
+#' The Greek letters wait until the signs of a PDF are repaired
+#' (`greek = FALSE` in `.plain_signs()`): `.repair_squared()` tells a
+#' mathematical eta or chi from an ordinary one.
+#'
+#' @param text a character vector
+#' @param greek whether the Greek letters are written as ordinary ones too
+#'
+#' @returns the text with ordinary letters and digits
+#' @noRd
+.plain_letters <- function(text, greek = TRUE) {
+  # the block of mathematical letters and digits, and the letters of the same
+  # alphabets that Unicode keeps among the letterlike symbols (italic h, script
+  # and double-struck capitals). stringi, as base R's search does not know
+  # these characters in a text that is not marked as UTF-8.
+  math <- c(0x1D400:0x1D7FF, 0x2102, 0x210A:0x2113, 0x2115, 0x2119:0x211D,
+            0x2124, 0x2128, 0x212C, 0x212D, 0x212F:0x2131, 0x2133, 0x2134)
+  has <- !is.na(text) & stringi::stri_detect_regex(text, "[\\x{1D400}-\\x{1D7FF}\\x{2102}-\\x{2134}]")
+  if (!any(has)) return(text)
+  if (!greek) math <- setdiff(math, 0x1D6A8:0x1D7CB)
+  math <- intToUtf8(math, multiple = TRUE)
+  plain <- stringi::stri_trans_nfkc(math)
+  one <- nchar(plain) == 1 # a code point without a letter stays as it is
+  text[has] <- stringi::stri_trans_char(text[has], paste(math[one], collapse = ""), paste(plain[one], collapse = ""))
+  text
 }
 
 # The same for all texts in a list, such as the one .jats_extras() returns, and
 # for the names in it: affiliations and headings are looked up by their text.
 .plain_signs_all <- function(x) {
   if (is.list(x)) x[] <- lapply(x, .plain_signs_all)
-  if (is.character(x)) x[] <- .plain_signs(x, lt = "<", gt = ">")
-  if (!is.null(names(x))) names(x) <- .plain_signs(names(x), lt = "<", gt = ">")
+  if (is.character(x)) x[] <- .plain_letters(.plain_signs(x, lt = "<", gt = ">"))
+  if (!is.null(names(x))) names(x) <- .plain_letters(.plain_signs(names(x), lt = "<", gt = ">"))
   x
 }
 

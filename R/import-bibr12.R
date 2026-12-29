@@ -97,7 +97,10 @@
     html = "chr", contents = "chr[][]", caption = "chr", page_number = "int",
     header_rows = "int" # 12.6
   ),
-  footnote = c(footnote_id = "int", label = "chr", text_id = "int"),
+  footnote = c(
+    footnote_id = "int", label = "chr", text_id = "int",
+    type = "chr" # metacheck only (.bibr12_own_cols)
+  ),
   # 12.6: what a publisher's XML declares beyond the text
   subject = c(subject_id = "int", scheme = "chr", term = "chr", code = "chr"),
   related = c(related_id = "int", relation = "chr", doi = "chr", url = "chr",
@@ -515,6 +518,7 @@
     df <- paper[[.bibr12_tables[[tbl]]]]
     columns <- if (is.data.frame(df)) as.list(df) else list()
     out <- .bibr12_df(columns, .bibr12_cols[[tbl]], n = NROW(df))
+    out <- out[setdiff(names(out), .bibr12_own_cols[[tbl]])]
     if (identical(version, "12.0")) {
       out <- out[setdiff(names(out), c(.bibr12_v126$cols[[tbl]], .bibr13_only$cols[[tbl]]))]
     } else if (identical(version, "12.6")) {
@@ -705,6 +709,11 @@
     figure = c("alt_text", "image_file")
   )
 )
+
+# Columns only metacheck's paper object has. bibr's schemas allow no column
+# they do not define, so every bibr export leaves these out; a paper written
+# as metacheck's own object (`paper_write(schema_version = NULL)`) keeps them
+.bibr12_own_cols <- list(footnote = "type")
 
 # Exact 30 metadata keys of bibr export schema 13.0, in canonical order
 .bibr13_metadata_cols <- c(

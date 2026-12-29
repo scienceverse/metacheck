@@ -370,8 +370,9 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
 
   # a connection failure comes back from .batch_query() as NULL (U33)
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    warning(zenodo_id, " could not be found", call. = FALSE)
-    return(.zenodo_unread(zenodo_id, "unfound"))
+    reason <- .unread_reason(resp)
+    .unread_warning(zenodo_id, reason)
+    return(.zenodo_unread(zenodo_id, reason))
   }
 
   rec <- tryCatch(
@@ -462,7 +463,7 @@ zenodo_info <- function(zenodo_url, id_col = 1, pb = NULL, cache = FALSE) {
 #'
 #' Creates a directory for the Zenodo ID and downloads all of the files using a folder structure from the Zenodo project nodes and file storage structure. Returns (invisibly) a data frame with file info.
 #'
-#' You can limit downloads to only files under a specific size (defaults to 100 MB) and to a maximum download size (defaults to 500 MB): the smallest files are kept while they fit and the rest omitted, as in [download_repo_files()]. Omitted files will be listed as messages in verbose mode, and included in the returned data frame with the downloaded column value set to FALSE.
+#' You can limit downloads to only files under a specific size (defaults to 100 MB) and to a maximum download size (defaults to 500 MB): the smallest files are kept while they fit and the rest omitted. Omitted files will be listed as messages in verbose mode, and included in the returned data frame with the downloaded column value set to FALSE.
 #'
 #' A `.zip` in the record is normally fetched whole and left as a zip. Set
 #' `unzip_types` to pull only the files you want out of it instead: Zenodo
@@ -685,7 +686,7 @@ zenodo_file_download <- function(zenodo_id,
       resp <- httr2::request(zip_url) |>
         httr2::req_timeout(600) |>
         httr2::req_error(is_error = \(resp) FALSE) |>
-        httr2::req_retry(max_tries = 3, retry_on_failure = TRUE) |>
+        .req_retry(max_tries = 3, retry_on_failure = TRUE) |>
         httr2::req_perform(path = zip_path)
       # Only a 404 marks the endpoint as gone: the record itself was just
       # found by zenodo_info() above, so a 404 here is about files-archive,

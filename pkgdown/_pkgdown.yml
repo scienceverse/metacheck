@@ -220,6 +220,7 @@ reference:
   desc: ~
   contents:
   - '`local_files`'
+  - '`repo_files_to_store`'
   - '`aspredicted_links`'
   - '`aspredicted_info`'
   - '`registration_ids`'
@@ -313,6 +314,7 @@ reference:
   - '`email`'
   - '`filetype`'
   - '`file_category`'
+  - '`metacheck_mcp`'
   - '`randomization_sentences`'
   - '`regcheck_compare`'
   - '`regcheck_setup_local`'

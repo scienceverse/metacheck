@@ -164,7 +164,9 @@
     win <- if (length(kw)) .key_windows(low, kw) else matrix(c(1L, nchar(text)), ncol = 2)
     rule <- NULL
     for (w in seq_len(nrow(win))) {
-      part <- substr(text, win[w, 1], win[w, 2])
+      # (stringi: substr() took three times as long for a file of 25 MB with
+      # letters outside ASCII, #908)
+      part <- stringi::stri_sub(text, win[w, 1], win[w, 2])
       m <- tryCatch(gregexpr(regex[[r]], part, perl = TRUE)[[1]], error = function(e) -1L,
                     warning = function(w) -1L)
       if (m[[1]] == -1) next
