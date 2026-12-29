@@ -4,10 +4,14 @@
 \alias{extract_tests}
 \title{Extract the statistical tests a paper reports}
 \usage{
-extract_tests(paper)
+extract_tests(paper, tables = TRUE)
 }
 \arguments{
 \item{paper}{a paper object (uses its \verb{$eq} and \verb{$text})}
+
+\item{tables}{whether to also list the tests in the cells of the paper's
+tables, each table row read as one line of text (see \code{\link[=text_search]{text_search()}});
+such a test has a \code{text_id} of 1,000,000,000 or more, and its \code{sentence} is the row}
 }
 \value{
 a data.frame, one row per reported test, with \code{paper_id},

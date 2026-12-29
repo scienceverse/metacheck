@@ -51,7 +51,7 @@ text_expand <- function(results_table,
 
   # set up full text table from session-prepared text (skips regex ".*" scan) ----
   by <- c("paper_id", "section_id", "paragraph_id", "text_id", "text")
-  prep <- .text_search_prepare(paper)
+  prep <- .text_search_prepare(paper, tables = TRUE)
   ft_all <- prep$text
   ft_all <- ft_all[!ft_all$section_type %in% "references", , drop = FALSE]
 

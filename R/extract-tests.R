@@ -303,6 +303,9 @@
 #'   recognised test statistic in it is dropped entirely.
 #'
 #' @param paper a paper object (uses its `$eq` and `$text`)
+#' @param tables whether to also list the tests in the cells of the paper's
+#'   tables, each table row read as one line of text (see [text_search()]);
+#'   such a test has a `text_id` of 1,000,000,000 or more, and its `sentence` is the row
 #'
 #' @returns a data.frame, one row per reported test, with `paper_id`,
 #'   `test_no` (sequential within the paper), `text_id`, `paragraph_id`,
@@ -314,19 +317,29 @@
 #' @examples
 #' tests <- extract_tests(demopaper("stroop_effect"))
 #' tests[, c("anchor", "reported")]
-extract_tests <- function(paper) {
+extract_tests <- function(paper, tables = TRUE) {
   # each paper of a list on its own: paper_id() gave every id, so every test
   # was repeated for every paper (U10)
   if (.is_paper_list(paper)) {
-    out <- dplyr::bind_rows(lapply(paper, extract_tests))
+    out <- dplyr::bind_rows(lapply(paper, extract_tests, tables = tables))
     return(if (nrow(out)) out else .empty_tests())
   }
   eq <- if (is.data.frame(paper$stat) && nrow(paper$stat)) paper$stat else paper$eq
-  if (is.null(eq) || !nrow(eq)) eq <- tryCatch(extract_eq(paper),
+  if (is.null(eq) || !nrow(eq)) eq <- tryCatch(extract_eq(paper, tables = FALSE),
                                                error = function(e) NULL)
+  txt <- paper$text
+  # the rows of the tables, each read as a line of text (.table_lines()): the
+  # equations stored with a paper are those of its text only
+  lines <- if (isTRUE(tables) && .is_paper(paper)) .table_lines(paper) else NULL
+  if (NROW(lines)) {
+    eq_lines <- tryCatch(extract_eq(lines[, c("text", "text_id")]), error = function(e) NULL)
+    if (NROW(eq_lines)) {
+      eq <- dplyr::bind_rows(eq, eq_lines[, intersect(names(eq_lines), c("text_id", "grp_id", "lhs", "df", "comp", "rhs"))])
+      txt <- dplyr::bind_rows(txt, lines[, c("text", "text_id", "paragraph_id", "section_id")])
+    }
+  }
   if (is.null(eq) || !nrow(eq)) return(.empty_tests())
 
-  txt <- paper$text
   pid <- tryCatch(paper_id(paper), error = function(e) NA_character_)
 
   rows <- list(); test_no <- 0L

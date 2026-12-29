@@ -95,6 +95,9 @@
 # name of a statistic ("mean (y)") is left out, see .stat_strip_variable().
 .stat_family <- function(name) {
   n <- tolower(trimws(name %||% ""))
+  # a typeset apostrophe as a plain one ("Cohen\u2019s d", 209 table columns
+  # in 16 of 27 collections were no statistic)
+  n <- gsub("[\u2018\u2019]", "'", n)
   n <- gsub("[[:space:]]+", " ", n)
   n_pre_strip <- n
   n <- .stato_strip_variant(n)
@@ -614,7 +617,7 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
   if (is.data.frame(paper) && all(c("test_no", "components") %in% names(paper))) {
     tests <- .tests_from_extract(paper)
   } else if (inherits(paper, "scivrs_paper")) {
-    tt <- tryCatch(extract_tests(paper), error = function(e) NULL)
+    tt <- tryCatch(extract_tests(paper, tables = isTRUE(include_tables)), error = function(e) NULL)
     stat_tbl <- if (is.data.frame(paper$stat) && nrow(paper$stat)) paper$stat else paper$eq
     if (!is.null(tt) && nrow(tt)) tests <- .tests_from_extract(tt)
     else tests <- .recompose_eq(stat_tbl)
@@ -635,9 +638,32 @@ match_reported_output <- function(paper, output, include_tables = FALSE,
   # always visibly distinguishable in the RESULT rows this function returns
   # (see the final `rows` below, where text_id/grp_id are plain display
   # columns): no real text_id is ever <= 0.
+  # extract_tests() reads each table row as a line of text as well, so a row
+  # could come twice. Its tests get the number .table_tests() gives the row.
+  # A row with a statistic written out in a cell ("t(21) = 2.28, p = .025",
+  # which .table_tests() does not read when the heading of its column names
+  # no statistic) is taken as extract_tests() read it; every other row as
+  # .table_tests() typed it.
   if (isTRUE(include_tables) && inherits(paper, "scivrs_paper")) {
     tt <- tryCatch(.table_tests(paper), error = function(e) NULL)
-    if (!is.null(tt) && length(tt) > 0) tests <- c(tests, tt)
+    lines <- tryCatch(.table_lines(paper), error = function(e) NULL)
+    if (NROW(lines)) lines$row_id <- -(lines$table_id * 1000000 + lines$table_row)
+    if (NROW(lines) && length(tests)) {
+      tests <- lapply(tests, function(t) {
+        at <- match(t$text_id, lines$text_id)
+        if (!is.na(at)) t$text_id <- lines$row_id[at]
+        t
+      })
+    }
+    written <- if (NROW(lines)) {
+      lines$row_id[grepl("[[:alpha:]\u00b2)\\]]\\s*[=<>\u2264\u2265]\\s*[-\u2212+]?\\s*[.0-9]", lines$cells, perl = TRUE)]
+    } else numeric(0)
+    row_of <- function(x) vapply(x, function(t) as.numeric(t$text_id), numeric(1))
+    if (length(tests)) tests <- tests[!(row_of(tests) < 0 & !row_of(tests) %in% written)]
+    if (!is.null(tt) && length(tt) > 0) {
+      tt <- tt[!row_of(tt) %in% written]
+      tests <- c(tests, tt)
+    }
   }
 
   # Output long table, keeping source_file + analysis provenance.

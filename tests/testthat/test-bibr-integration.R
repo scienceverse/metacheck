@@ -97,7 +97,22 @@ test_that("all_urls preserves bibr 12.5+/13.0 table-cell URLs (table_id with NA 
 
   res <- module_run(p, "all_urls", use_bibr = TRUE)
   expect_true("https://osf.io/xyz99" %in% res$table$url)
-  expect_equal(res$table$text_id[res$table$url == "https://osf.io/xyz99"][[1L]], 2L)
+  # text_search() also finds the URL in the row of the table: listed once,
+  # at that row and not at the caption
+  hit <- res$table[res$table$url == "https://osf.io/xyz99", ]
+  expect_equal(nrow(hit), 1L)
+  expect_true(.is_table_line(hit$text_id))
+  expect_equal(hit$table_id, 1L)
+  expect_equal(hit$place, "table_cell")
+  expect_equal(hit$source, "link")
+  expect_equal(hit$link_text, "OSF data")
+
+  # a link whose URL is not written in a cell stays at the caption
+  p$table$contents <- list(list(c("Repo", "Link"), c("OSF", "data")))
+  res <- module_run(p, "all_urls", use_bibr = TRUE)
+  hit <- res$table[res$table$url == "https://osf.io/xyz99", ]
+  expect_equal(nrow(hit), 1L)
+  expect_equal(hit$text_id, 2L)
 })
 
 
