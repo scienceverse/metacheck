@@ -36,13 +36,15 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
   refs <- ref_table(paper)
   # the number of references, with and without a DOI
   n_refs <- nrow(unique(refs[, c("paper_id", "bib_id")]))
+  # said when the search for a DOI failed (#541)
+  failed_text <- .ref_lookup_failed_text(paper, refs)
   bib <- dplyr::filter(refs, !is.na(doi), doi != "")
 
   # If there are no rows, return immediately
   if (nrow(bib) == 0) {
     norefs <- list(
       traffic_light = "na",
-      summary_text = "We found no references with DOIs, so none could be checked against FLoRA."
+      summary_text = paste0("We found no references with DOIs, so none could be checked against FLoRA.", failed_text)
     )
     return(norefs)
   }
@@ -198,6 +200,7 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
     } else {
       "No citations to articles in the FLoRA database were found."
     }
+    summary_text <- paste0(summary_text, failed_text)
     report <- sprintf(
       "%s %s%s",
       .ref_checked_text(sum(!is.na(bib$doi)), n_refs), summary_text, later_text
@@ -226,6 +229,8 @@ ref_replication <- function(paper, show_outcomes = FALSE, llm = llm_use()) {
         n_originals, plural(n_originals)
       )
     }
+
+    summary_text <- paste0(summary_text, failed_text)
 
     ## report_text ----
     n_doi <- sum(!is.na(bib$doi))

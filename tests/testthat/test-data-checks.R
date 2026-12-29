@@ -2669,6 +2669,27 @@ test_that("tables beyond max_previews_size are kept with their first 1000 rows (
   expect_equal(unname(vapply(mo$previews, nrow, integer(1))), c(1000L, 1000L))
 })
 
+test_that("the report shows the first 20 rows of each data file", {
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  dir.create(file.path(d, "data"))
+  # each value occurs once, so a value found in the report shows that row
+  for (n in c(20, 60)) {
+    df <- data.frame(trial = paste0("t", n, "x", seq_len(n), "x"), rt = 500 + seq_len(n))
+    utils::write.csv(df, file.path(d, "data", paste0("rows", n, ".csv")), row.names = FALSE)
+  }
+  mo <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  txt <- paste(unlist(mo$report), collapse = "\n")
+  expect_match(txt, "<td>t60x20x</td>", fixed = TRUE)
+  expect_no_match(txt, "<td>t60x21x</td>", fixed = TRUE)
+  expect_match(txt, "*Showing the first 20 of 60 rows.*", fixed = TRUE)
+  # a file of 20 rows is shown whole, without a note
+  expect_match(txt, "<td>t20x20x</td>", fixed = TRUE)
+  expect_no_match(txt, "of 20 rows", fixed = TRUE)
+  # the output keeps every row
+  expect_setequal(unname(vapply(mo$previews, nrow, integer(1))), c(20L, 60L))
+})
+
 test_that("data_check checks both of two columns that have the same name", {
   llm_use(FALSE)
   # the second "contact" column holds e-mail addresses; the values of the

@@ -289,7 +289,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # One raw-data preview per file, showing the actual rows and columns. Previews
   # are capped at `preview_rows` to keep the report light; a note is added when
   # a file is truncated.
-  data_file_tabset <- function(previews, preview_rows = 100L) {
+  data_file_tabset <- function(previews, preview_rows = 20L) {
     file_tabset(names(previews), function(f) {
       df <- previews[[f]]
       # a table kept with its first rows only (max_previews_size) has more rows
