@@ -452,7 +452,7 @@ figshare_links <- function(paper) {
                        req_func = \(req) .figshare_headers(req, host = host))[[1]]
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    return(NA_character_)
+    return(structure(NA_character_, error = .unread_reason(resp)))
   }
 
   rec <- tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
@@ -511,6 +511,7 @@ figshare_links <- function(paper) {
   }
 
   all_ids <- character(0)
+  reason <- NULL
   page <- 1L
   repeat {
     api_url <- sprintf("https://%s/v2/%ss/%s/articles?page=%d&page_size=100",
@@ -519,8 +520,8 @@ figshare_links <- function(paper) {
                          req_func = \(req) .figshare_headers(req, host = host))[[1]]
     if (is.null(resp) || httr2::resp_status(resp) != 200) {
       if (length(all_ids) == 0) {
-        warning("Figshare ", kind, " ", group_id, " could not be found on ", host,
-                call. = FALSE)
+        reason <- .unread_reason(resp)
+        .unread_warning(paste("Figshare", kind, group_id), reason, host)
       }
       break
     }
@@ -536,7 +537,9 @@ figshare_links <- function(paper) {
     if (length(rec) < 100) break   # last page
     page <- page + 1L
   }
-  unique(all_ids)
+  all_ids <- unique(all_ids)
+  attr(all_ids, "error") <- reason
+  all_ids
 }
 
 # Get a Figshare COLLECTION id from a URL or DOI, e.g.
@@ -633,6 +636,10 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
     on.exit(pb$terminate())
   }
 
+  # why a link's articles could not be looked up, by link: such a link has no
+  # record of its own to carry the reason (#974)
+  unread <- character(0)
+
   # The links that name no article: a project or a collection is replaced by
   # its articles, and a DOI without a readable id is looked up
   expand <- function(ids) {
@@ -644,6 +651,7 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
       if (any(has_project)) {
         project_rows <- Map(function(url, proj_id) {
           article_ids <- .figshare_group_articles("project", proj_id, host = host, pb = pb)
+          unread[url] <<- attr(article_ids, "error") %||% NA_character_
           if (length(article_ids) == 0) return(NULL)
           data.frame(figshare_url = url, figshare_id = article_ids, stringsAsFactors = FALSE)
         }, project_urls[has_project], project_ids[has_project])
@@ -673,6 +681,7 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
       if (any(has_collection)) {
         collection_rows <- Map(function(url, coll_id) {
           article_ids <- .figshare_group_articles("collection", coll_id, host = host, pb = pb)
+          unread[url] <<- attr(article_ids, "error") %||% NA_character_
           if (length(article_ids) == 0) return(NULL)
           data.frame(figshare_url = url, figshare_id = article_ids, stringsAsFactors = FALSE)
         }, collection_urls[has_collection], collection_ids[has_collection])
@@ -698,9 +707,11 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
       lookup_dois <- .figshare_doi_lookup_doi(lookup_urls)
       has_doi <- !is.na(lookup_dois)
       if (any(has_doi)) {
-        resolved_ids <- vapply(lookup_dois[has_doi], function(doi) {
-          .figshare_doi_lookup(doi, host = host, pb = pb) %||% NA_character_
-        }, character(1))
+        resolved_ids <- unlist(Map(function(url, doi) {
+          id <- .figshare_doi_lookup(doi, host = host, pb = pb)
+          unread[url] <<- attr(id, "error") %||% NA_character_
+          as.character(id %||% NA_character_)
+        }, lookup_urls[has_doi], lookup_dois[has_doi]), use.names = FALSE)
         doi_rows <- data.frame(
           figshare_url = lookup_urls[has_doi],
           figshare_id = resolved_ids,
@@ -727,6 +738,13 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
     ids_step = expand,
     key = function(id) paste(host, id),
     after = .info_error_col,
+    finish = function(data) {
+      if (all(is.na(unread))) return(data)
+      data <- .info_error_col(data)
+      why <- unname(unread[as.character(data$figshare_url)])
+      data$error <- ifelse(is.na(data$error) & is.na(data$figshare_id), why, data$error)
+      data
+    },
     cols = .figshare_info_cols)
 }
 
@@ -756,8 +774,8 @@ figshare_info <- function(figshare_url, id_col = 1, host = "api.figshare.com",
                        req_func = \(req) .figshare_headers(req, host = host))[[1]]
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    warning(figshare_id, " could not be found on ", host, call. = FALSE)
-    obj$error <- "unfound"
+    obj$error <- .unread_reason(resp)
+    .unread_warning(figshare_id, obj$error, host)
     return(obj)
   }
 
@@ -989,8 +1007,7 @@ figshare_pat <- function(pat = NULL) {
 #'
 #' You can limit downloads to only files under a specific size (defaults to
 #' 100 MB) and to a maximum download size (defaults to 500 MB): the smallest
-#' files are kept while they fit and the rest omitted, as in
-#' [download_repo_files()]. Omitted files will be listed as messages in
+#' files are kept while they fit and the rest omitted. Omitted files will be listed as messages in
 #' verbose mode, and included in the returned data frame with the `downloaded`
 #' column value set to FALSE.
 #'

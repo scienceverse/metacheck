@@ -113,14 +113,13 @@ test_that(".psycharchives_info reads metadata and bitstreams from one request", 
   # /rest/handle/<handle>?expand=metadata,bitstreams returns the item, its
   # metadata and its bitstreams together (verified 2026-10-13; it used to
   # take three requests). The recorded response is used here.
-  rest <- metacheck:::.psycharchives_rest
+  answer <- metacheck:::.json_answer
   calls <- character(0)
-  local_mocked_bindings(.psycharchives_rest = function(path, host = "www.psycharchives.org") {
-    calls <<- c(calls, path)
-    rest(path, host)
-  })
+  local_mocked_bindings(
+    .json_answer = function(url) { calls <<- c(calls, url); answer(url) },
+    .psycharchives_rest = function(path, host) stop("no further request expected"))
   info <- .psycharchives_info("https://hdl.handle.net/20.500.12034/17526")
-  expect_equal(calls, "/handle/20.500.12034/17526?expand=metadata,bitstreams")
+  expect_equal(calls, "https://www.psycharchives.org/rest/handle/20.500.12034/17526?expand=metadata,bitstreams")
   expect_equal(info$files[[1]]$name, "readme.txt")
   expect_equal(info$PA_rights, "restrictedAccess")
 }), "mock")
@@ -203,10 +202,11 @@ test_that("psycharchives_info looks up every link, also after one that fails (A2
   asked <- character(0)
   local_mocked_bindings(
     online = \(...) TRUE,
-    .psycharchives_rest = function(path, host = "www.psycharchives.org") {
-      asked <<- c(asked, path)
-      if (grepl("/1?", path, fixed = TRUE)) return(NULL)
-      list(uuid = "u", name = paste("item", path), metadata = list(), bitstreams = list())
+    .json_answer = function(url) {
+      asked <<- c(asked, url)
+      if (grepl("/1?", url, fixed = TRUE)) return(list(json = NULL, error = "unfound"))
+      list(json = list(uuid = "u", name = paste("item", url), metadata = list(), bitstreams = list()),
+           error = NA_character_)
     }
   )
   urls <- paste0("https://hdl.handle.net/20.500.12034/", 1:3)
@@ -226,8 +226,9 @@ test_that("psycharchives_info checks the hosts of its links, not psycharchives.o
   # found
   local_mocked_bindings(
     online = function(url, ...) !grepl("psycharchives", url, fixed = TRUE),
-    .psycharchives_rest = function(path, host = "www.psycharchives.org") {
-      list(uuid = "u", name = paste("item on", host), metadata = list(), bitstreams = list())
+    .json_answer = function(url) {
+      list(json = list(uuid = "u", name = paste("item on", httr2::url_parse(url)$hostname),
+                       metadata = list(), bitstreams = list()), error = NA_character_)
     }
   )
   info <- psycharchives_info("https://datastorre.stir.ac.uk/handle/11667/141")

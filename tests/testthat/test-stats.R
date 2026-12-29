@@ -62,3 +62,10 @@ test_that("stats keeps a sentence's results after a statcheck warning, and check
   expect_equal(nrow(stats(s)), 1)
   expect_error(stats(test_paper(s), alfa = .01), "named statcheck() arguments", fixed = TRUE)
 })
+
+test_that("stats reads a sentence with an exponent that has a true minus sign", {
+  s <- "An effect, F(1,41) = 5.95, p = 0.019, and a difference, t(41) = 2.98, p = 6.46e\u22123, d = 0.46."
+  res <- stats(s)
+  expect_equal(res$raw, c("F(1,41) = 5.95, p = 0.019", "t(41) = 2.98, p = 6.46e-3"))
+  expect_equal(res$reported_p, c(.019, .00646))
+})

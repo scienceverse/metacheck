@@ -362,7 +362,7 @@ test_that("the report run and the shown R code select the same modules", {
   for (blk in list(run_block, snip_block)) {
     n <- normalise(blk)
     expect_match(n, "if \\(!use_pubpeer\\) M <- setdiff\\(M, \"ref_pubpeer\"\\)")
-    expect_match(n, "if \\(!use_repos && !L\\) M <- setdiff\\(M, repo_modules\\)")
+    expect_match(n, "if \\(!use_repos && !L\\) M <- setdiff\\(M, with_repo_modules\\)")
   }
 })
 

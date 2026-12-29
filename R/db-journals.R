@@ -33,7 +33,7 @@
     httr2::req_headers(Accept = "text/tab-separated-values") |>
     httr2::req_user_agent("metacheck (https://www.scienceverse.org/metacheck/)") |>
     httr2::req_timeout(timeout)
-  if (tries > 1) resp <- httr2::req_retry(resp, max_tries = tries, backoff = \(i) 30 * i)
+  if (tries > 1) resp <- .req_retry(resp, max_tries = tries, backoff = \(i) 30 * i)
   resp <- httr2::req_perform(resp)
   utils::read.delim(text = httr2::resp_body_string(resp), quote = "",
                     colClasses = "character", check.names = FALSE)

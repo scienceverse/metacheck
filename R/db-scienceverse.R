@@ -32,7 +32,7 @@
   req <- .mc_request(paste0(sub("/+$", "", api_url), "/", path))
   req <- do.call(httr2::req_url_query,
                  c(list(req), query, `_shape` = "objects", `_extra` = "columns")) |>
-    httr2::req_retry(max_tries = 3, retry_on_failure = TRUE,
+    .req_retry(max_tries = 3, retry_on_failure = TRUE,
                      is_transient = \(resp) httr2::resp_status(resp) %in%
                        c(429, 502, 503, 504),
                      backoff = \(i) 20 * i) |>

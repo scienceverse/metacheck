@@ -1704,3 +1704,12 @@ test_that("code_check lists a JAGS model saved as .R as not checked, not as R th
   expect_match(rep_txt, "JAGS or BUGS model", fixed = TRUE)
   expect_false(any(cc$table$parse_error %in% TRUE))
 })
+
+test_that("code_read replaces the two code points that tolower() stops on", {
+  path <- withr::local_tempfile(fileext = ".py")
+  writeBin(c(charToRaw("x = \"A"), as.raw(c(0xef, 0xbf, 0xbe)), charToRaw("B\"\ny = \""),
+             as.raw(c(0xef, 0xbf, 0xbf)), charToRaw("\"\n")), path)
+  obs <- code_read(path)
+  expect_equal(obs, c("x = \"A\uFFFDB\"", "y = \"\uFFFD\""))
+  expect_no_error(tolower(obs))
+})

@@ -268,6 +268,66 @@ test_that("ref_table", {
   expect_equal(names(bib), c("paper_id", "bib_id", "doi", "text"))
 })
 
+test_that("ref_table keeps a reference that is not linked to the text", {
+  # a bibr export has no text_id for a reference it could not match to the text
+  p <- test_paper(c("As shown before (A, 2001; B, 2002).", "Ref A", "Ref B", "Ref C"))
+  p$bib <- data.frame(bib_id = 1:3, text_id = c(2L, NA, 4L), doi = c("10.1/a", "10.1/b", NA))
+  rt <- ref_table(p)
+  expect_equal(names(rt), c("paper_id", "bib_id", "doi", "text"))
+  expect_equal(rt$bib_id, 1:3)
+  expect_equal(rt$doi, c("10.1/a", "10.1/b", NA))
+  expect_equal(rt$text, c("Ref A", NA, "Ref C"))
+
+  # a text_id that is not in the text
+  q <- p
+  q$bib$text_id[2] <- 99L
+  expect_equal(ref_table(q), rt)
+
+  # a row of the text without a text_id is not the text of that reference:
+  # a join matches NA with NA
+  q <- p
+  q$text$text_id[1] <- NA
+  expect_equal(ref_table(q), rt)
+
+  # no reference has a text_id
+  q <- p
+  q$bib$text_id <- NA
+  expect_equal(ref_table(q)$doi, rt$doi)
+  expect_equal(ref_table(q)$text, rep(NA_character_, 3))
+
+  # a paper made by hand without an id keeps the text of its references
+  q <- p
+  q$paper_id <- NA_character_
+  expect_equal(ref_table(q)$text, rt$text)
+
+  # a reference with two rows in the text is still repeated
+  q <- p
+  q$text$text_id[3] <- 2L
+  expect_equal(ref_table(q)$bib_id, c(1, 1, 2, 3))
+  expect_equal(ref_table(q)$text, c("Ref A", "Ref B", NA, "Ref C"))
+
+  # a matched DOI is used, and a match for a bib_id that is not in the list
+  # adds no reference
+  q <- p
+  q$bib_match <- data.frame(bib_id = c(2L, 9L), doi = c("10.1/match", "10.1/stray"))
+  expect_equal(ref_table(q)$bib_id, 1:3)
+  expect_equal(ref_table(q)$doi, c("10.1/a", "10.1/match", NA))
+  expect_equal(ref_table(q)$text, rt$text)
+
+  # a list of papers: each reference with the text of its own paper
+  a <- p
+  a$paper_id <- "a"
+  a$text$text_id[1] <- NA
+  b <- test_paper(c("Ref D", "Ref E"))
+  b$paper_id <- "b"
+  b$bib <- data.frame(bib_id = 1:2, text_id = c(NA, 2L), doi = c("10.1/d", NA))
+  rt <- ref_table(paperlist(a, b))
+  expect_equal(rt$paper_id, c("a", "a", "a", "b", "b"))
+  expect_equal(rt$bib_id, c(1:3, 1:2))
+  expect_equal(rt$doi, c("10.1/a", "10.1/b", NA, "10.1/d", NA))
+  expect_equal(rt$text, c("Ref A", NA, "Ref C", NA, "Ref E"))
+})
+
 
 
 test_that(".is_paper_list", {

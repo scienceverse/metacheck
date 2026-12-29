@@ -9,4 +9,7 @@
 library(testthat)
 suppressPackageStartupMessages(library(metacheck))
 
-test_check("metacheck")
+# covr gives no result at all when a test fails, so the coverage run goes on
+# after one (covr sets R_COVR). The full tests report failed tests, before the
+# code reaches main.
+test_check("metacheck", stop_on_failure = !identical(Sys.getenv("R_COVR"), "true"))

@@ -662,7 +662,7 @@
           ]
         },
         "header_rows": {
-          "description": "bibr 12.6: how many of the first rows of contents the input marks as header rows",
+          "description": "bibr 12.6: how many of the first rows of contents the input marks as header rows; since 12.7: how many rows of html are header rows, joined in the first row of contents",
           "type": [
             "integer",
             "null"
@@ -716,6 +716,13 @@
         "text_id": {
           "description": "The text row holding the note",
           "type": "integer"
+        },
+        "type": {
+          "description": "metacheck only, not in a bibr export: the type a publisher's XML gives the note, e.g. corresp, equal, present-address, edited-by, other; bio for an author's biography",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     },

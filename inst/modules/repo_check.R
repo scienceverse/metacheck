@@ -2804,7 +2804,9 @@ repo_check <- function(paper, local_path = NULL, local_only = FALSE,
       "#### Repositories that could not be checked",
       paste("These repositories are linked in the paper, but their contents could",
             "not be retrieved, so nothing below describes them. When the reason is",
-            "that the platform did not answer, running the check again later may work."),
+            "that the platform did not answer (\"unreachable\") or did not give the record",
+            "(\"HTTP\" and a number), the repository may well exist, and running the check",
+            "again later may work."),
       paste0("- ", repos$repo_url[unchecked], ": ", repos$repo_error[unchecked]))
   }
 

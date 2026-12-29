@@ -27,3 +27,4 @@ inst/templates/_report.html
 ^CLAUDE\.md$
 ^tests$
 ^tmp_output$
+^[A-Z0-9_]+_LOG\.md$

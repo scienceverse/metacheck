@@ -1,0 +1,62 @@
+name,acronym,description
+category learning task,,Participants learn by feedback to assign stimuli to categories.
+additional singleton task,,Visual search for a shape target while an irrelevant item with a unique colour is sometimes present.
+affective priming task,,Participants classify targets as positive or negative after a prime of the same or the opposite valence.
+evaluative priming task,,Participants evaluate targets that follow briefly shown primes; faster responses after primes of the same valence index the evaluation of the primes.
+semantic priming task,,Participants respond to a target word that follows a related or an unrelated prime word.
+masked priming task,,Participants respond to a target that follows a briefly shown prime hidden by a mask.
+approach-avoidance task,,Participants pull or push a lever or joystick in response to stimuli; approach and avoidance movements are compared.
+associative recognition task,,Participants study pairs of items and later decide whether a pair is intact or rearranged.
+boundary paradigm,,Eye-tracking reading task in which a preview word changes when the eyes cross an invisible boundary.
+cued recall test,,Participants recall studied items when given a cue for each.
+free recall test,,Participants recall studied items in any order.
+serial recall task,,Participants recall a list of items in the order of presentation.
+delayed estimation task,,Participants reproduce a remembered feature such as colour or orientation on a continuous scale.
+denominator neglect task,,Participants choose between ratios that differ in numerator and denominator.
+dot-probe task,,Participants respond to a probe that replaces one of two stimuli; response times index the allocation of attention.
+self-paced reading task,,Participants read a text one word or segment at a time and press a key to continue; reading times are recorded.
+inattentional blindness task,,Participants perform an attention-demanding task while an unexpected object appears.
+intertemporal choice task,,Participants choose between smaller sooner and larger later rewards.
+delay discounting task,,Participants choose between immediate and delayed rewards; the choices give a discounting rate.
+multi-armed bandit task,,Participants choose repeatedly among options with unknown reward probabilities.
+memory updating task,,Participants keep a set of items in memory and replace them according to successive instructions.
+paper folding test,,Participants judge how a folded and punched sheet of paper looks when unfolded.
+Pavlovian-instrumental transfer task,,Tests the effect of Pavlovian cues on instrumental responding.
+shape-label matching task,,Participants judge whether a shape and a label match after learning to associate shapes with the self and with others.
+SNARC task,SNARC,Participants judge the parity or magnitude of numbers with left and right responses; small numbers are answered faster on the left.
+stimulus-response compatibility task,,Participants respond to stimuli with spatially compatible or incompatible responses.
+time production task,,Participants produce an interval of a stated duration.
+temporal bisection task,,Participants classify intervals as closer to a short or a long standard.
+odd-one-out task,,Participants choose which of several stimuli differs from the others.
+dictator game,,One participant decides how to divide an amount of money with a passive recipient.
+public goods game,,Participants decide how much to contribute to a common pool that is multiplied and shared.
+visual perspective-taking task,,Participants judge what they or another agent can see from a position.
+voluntary task switching,,Participants choose on each trial which of two tasks to perform.
+gaze cueing task,,Participants respond to a target that appears at a location looked at or not looked at by a face.
+change blindness task,,Participants try to detect a change between two alternating versions of a scene.
+multiple object tracking task,,Participants track several moving targets among identical distractors.
+psychomotor vigilance task,PVT,Participants respond as fast as possible to a stimulus that appears at random intervals.
+affect misattribution procedure,,Participants rate neutral targets that follow primes; the ratings index the evaluation of the primes.
+go/no-go association task,GNAT,Participants respond to items of a target category and an attribute and withhold responses to other items.
+emotional Stroop task,,Participants name the ink colour of emotional and neutral words.
+numerical Stroop task,,Participants compare digits in numerical value or physical size while the other dimension is congruent or incongruent.
+picture-word interference task,,Participants name pictures while ignoring words shown with them.
+Deese-Roediger-McDermott paradigm,DRM,Participants study lists of words related to a word that is not presented and are tested on memory for that word.
+statistical learning task,,Participants are exposed to sequences with regularities and are tested on knowledge of them.
+Monty Hall problem,,Participants decide whether to stay with or switch from a first choice among three doors after one losing door is opened.
+secretary problem,,Participants see options in sequence and decide when to stop searching.
+judge-advisor system,,Participants give an estimate, receive advice and give a final estimate.
+lineup identification task,,Participants see an event and later try to identify the person from a lineup.
+heartbeat counting task,,Participants silently count their heartbeats during set intervals.
+heartbeat discrimination task,,Participants judge whether external signals are in time with their heartbeat.
+simultaneity judgment task,,Participants judge whether two stimuli occurred at the same time.
+sentence-picture verification task,,Participants judge whether a picture matches a sentence read before it.
+semantic categorization task,,Participants decide whether a word or picture belongs to a semantic category.
+word naming task,,Participants read single words aloud as fast as possible.
+two-step task,,Sequential decision task with two stages that separates model-based from model-free learning.
+random dot motion task,,Participants judge the direction of motion of a field of dots of which a proportion moves coherently.
+Navon task,,Participants identify the large letter or the small letters of which it is made.
+illusory truth paradigm,,Participants rate the truth of statements that are repeated or new.
+looking-while-listening paradigm,,Eye movements of infants to pictures are recorded while they hear speech that names one of them.
+old/new recognition test,,Participants decide for each test item whether it was studied or is new.
+one-back task,,Participants indicate whether each stimulus is the same as the one before it.

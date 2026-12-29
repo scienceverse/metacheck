@@ -4,8 +4,10 @@
 #' This module reports the scales in the shared data: the sets of columns that
 #' are the items of one questionnaire. It lists the scales it recognised, and
 #' the columns that could be a scale but that it could not recognise as one,
-#' with what the authors can do so that they are recognised. It says nothing
-#' when the data hold no columns that could be a scale.
+#' with what the authors can do so that they are recognised. When the data
+#' files hold columns but no scale and no experimental task was found, it
+#' gives general advice on how to make scales and tasks findable. It says
+#' nothing when there are no data files.
 #'
 #' @details
 #' The scales are found by `codebook_check` (its `extract_scales = TRUE`),
@@ -19,7 +21,9 @@
 #' the scales are reported once, by this module. Otherwise this module runs
 #' `codebook_check` itself, which reads the data again.
 #'
-#' The result is "na" when no set of columns could be a scale, green when
+#' The result is "na" when no set of columns could be a scale ("info", with
+#' the general advice, when the data files hold columns and `codebook_check`
+#' also saw no file with the columns of an experimental task), green when
 #' every scale found was matched with high confidence to a named instrument
 #' and no file has rating columns left over, and yellow when something could
 #' be a scale but was not recognised as one: a set of columns without a name
@@ -32,6 +36,19 @@
 #' [repo_file_metadata()] writes into the RO-Crate, `table` (one row per
 #' scale), `scale_unassigned` (per data file, the rating columns in no
 #' scale) and `scale_groups_dropped` (sets of columns proposed and rejected).
+#'
+#' Under the scales, the module reports the experimental tasks that
+#' `codebook_check` found in the trial-level data files (its
+#' `extract_tasks`): the name of each task and where it comes from, its
+#' files, its response-time and accuracy columns and its phases, and
+#' feedback on the names of the files: files that do not say which task they
+#' hold, files of one folder that only their names keep apart (possibly one
+#' task), files with the same trials as another (raw and processed
+#' versions), and files in which only a column tells tasks or experiments
+#' apart. The first two make the result yellow. No numbers of participants
+#' or trials are given, as a report does not download every file of a task.
+#' The tasks are returned as `tasks` (one row per task) and `task_feedback`
+#' (one row per finding).
 #'
 #' <validation>This module has not been validated. All checks in the scale_check module have unknown error rates. Carefully evaluate the output of this module.</validation>
 #'
@@ -66,6 +83,12 @@ scale_check <- function(paper, local_path = NULL, local_only = FALSE,
       scale_report = get_prev_outputs("codebook_check", "scale_report"),
       scales_osd = get_prev_outputs("codebook_check", "scales_osd"),
       scale_unassigned = get_prev_outputs("codebook_check", "scale_unassigned"),
+      table = get_prev_outputs("codebook_check", "table"),
+      task_files_n = get_prev_outputs("codebook_check", "task_files_n"),
+      tasks = get_prev_outputs("codebook_check", "tasks"),
+      task_feedback = get_prev_outputs("codebook_check", "task_feedback"),
+      task_report = get_prev_outputs("codebook_check", "task_report"),
+      task_problems_n = get_prev_outputs("codebook_check", "task_problems_n"),
       scale_groups_dropped = get_prev_outputs("codebook_check", "scale_groups_dropped"))
   } else {
     args <- list(paper, "codebook_check", local_only = local_only, extract_scales = TRUE,

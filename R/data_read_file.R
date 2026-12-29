@@ -54,6 +54,8 @@
 # else NULL) and `cache` (what is kept for the file, see above). The sheets
 # are looked for only when the first table could be read, as data_check did.
 .data_read_file <- function(path) {
+  # (looked at here, before a large file is given to a separate process; #908)
+  if (.is_one_line_text(path)) return(list(tables = list(NULL), sheets = NULL, cache = NULL))
   if (.memory_guard_needed(path)) {
     out <- tryCatch(
       # (getFromNamespace(), not `:::`, which R CMD check notes in a package's own code)

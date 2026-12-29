@@ -172,7 +172,7 @@ server <- function(input, output, session) {
     "power", "marginal", "prereg_check",
     "ref_pubpeer", "ref_retraction", "ref_replication",
     "stat_check", "stat_p_exact", "stat_p_nonsig", "stat_effect_size",
-    "repo_check", "code_check", "data_check", "codebook_check",
+    "repo_check", "code_check", "data_check", "codebook_check", "scale_check",
     "ethics_check"
   )
 
@@ -180,6 +180,9 @@ server <- function(input, output, session) {
   # local_path / local_only arguments, and none of them can run when neither
   # an online repository nor a local folder is available.
   repo_modules <- c("repo_check", "code_check", "data_check", "codebook_check")
+  # scale_check reports the scales codebook_check finds in those files; it
+  # goes when they go (on its own it would run codebook_check itself)
+  with_repo_modules <- c(repo_modules, "scale_check")
 
   ### options_done — return to the Report tab ----
   observeEvent(input$options_done, {
@@ -257,8 +260,7 @@ server <- function(input, output, session) {
 
     files <- input$upload_pdf
     report_filename(files$name)
-    qmdpath  <- tempfile(fileext = ".qmd")
-    htmlpath <- sub("qmd$", "html", qmdpath)
+    htmlpath <- tempfile(fileext = ".html")
     tmp <- tempfile()
     dir.create(tmp, showWarnings = FALSE)
 
@@ -300,7 +302,7 @@ server <- function(input, output, session) {
         modules <- validated_modules
         if (!isTRUE(input$query_pubpeer)) modules <- setdiff(modules, "ref_pubpeer")
         if (!isTRUE(input$query_repos) && !has_local)
-          modules <- setdiff(modules, repo_modules)
+          modules <- setdiff(modules, with_repo_modules)
         skip_online <- has_local && !isTRUE(input$query_repos)
         module_args <- if (has_local) {
           stats::setNames(
@@ -311,17 +313,13 @@ server <- function(input, output, session) {
         } else list()
         report(paper,
                modules       = modules,
-               output_file   = qmdpath,
-               output_format = "qmd",
+               output_file   = htmlpath,
+               output_format = "html",
                args          = module_args)
+        # report() only warns when the page could not be made
+        if (!file.exists(htmlpath)) stop("The report could not be created.")
 
-        incProgress(0.2, detail = "Rendering HTML...")
-        quarto::quarto_render(input = qmdpath,
-                              quiet = TRUE,
-                              output_format = "html",
-                              metadata = list(html = list(theme = NULL)))
-
-        incProgress(0.2, detail = "Done!")
+        incProgress(0.4, detail = "Done!")
 
         # Anonymous usage statistics: one finished report, and how many check
         # modules produced it. Recorded here, after the render succeeded, so a
@@ -368,7 +366,7 @@ server <- function(input, output, session) {
     mods_used    <- validated_modules
     if (!use_pubpeer) mods_used <- setdiff(mods_used, "ref_pubpeer")
     if (!use_repos && !has_local_snip)
-      mods_used <- setdiff(mods_used, repo_modules)
+      mods_used <- setdiff(mods_used, with_repo_modules)
     mods_str     <- paste0('"', mods_used, '"', collapse = ', ') |> sprintf("c(%s)", x= _)
 
     # convert args

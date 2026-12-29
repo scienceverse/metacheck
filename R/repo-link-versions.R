@@ -33,10 +33,11 @@
   tryCatch(switch(repo_type,
     github = {
       if (!is.null(.github_account_name(url)) || is.null(.github_repo_name(url))) FALSE
-      else !is.null(github_repo(url))
+      else .repo_page_exists(paste0("https://github.com/", .github_repo_name(url)))
     },
     gitlab = {
-      if (is.null(.gitlab_repo_path(url))) FALSE else !is.null(gitlab_repo(url))
+      if (is.null(.gitlab_repo_path(url))) FALSE else
+        .repo_page_exists(paste0("https://gitlab.com/", .gitlab_repo_path(url)))
     },
     dryad = {
       doi <- .dryad_doi(url)
@@ -55,6 +56,22 @@
       else FALSE
     },
     if (length(doi)) doi_resolves(doi) else NA), error = \(e) NA)
+}
+
+# Whether the page of a GitHub or GitLab repository exists: TRUE (200), FALSE
+# (404), NA otherwise. github_repo() and gitlab_repo() give NULL for every
+# other answer, so with GitHub out of order a link was taken as one that does
+# not exist and could be replaced by another form of it (#974).
+.repo_page_exists <- function(url) {
+  resp <- tryCatch(
+    .mc_request(url) |>
+      httr2::req_method("HEAD") |>
+      httr2::req_error(is_error = \(r) FALSE) |>
+      httr2::req_perform(),
+    error = \(e) NULL)
+  if (is.null(resp)) return(NA)
+  status <- httr2::resp_status(resp)
+  if (status == 200) TRUE else if (status == 404) FALSE else NA
 }
 
 # Whether Figshare's public API knows an article or project: TRUE (200),
@@ -185,7 +202,9 @@
 # view-only key ("osf.io/qhwds/?view_only=..."), or a file in it
 # ("osf.io/pcjnb/files/qkx9f"), and its five-character identifier does not
 # depend on case. Each such pair was two repositories (#648, K8c: 23 of 132
-# preprints).
+# preprints). A Zenodo record likewise with or without the token of a draft
+# shared for review ("zenodo.org/records/25298245?preview=1&token=..."):
+# the paper's text gave the address without it too (44nea_v1).
 .repo_link_same_key <- function(url) {
   b <- sub("^(?:https?://)?(?:www\\.|dx\\.)?(?:doi\\.org/)?", "", url, perl = TRUE, ignore.case = TRUE)
   b <- sub("/+$", "", b)
@@ -194,6 +213,8 @@
   b <- ifelse(grepl("^10\\.\\d{4,9}/", b, perl = TRUE), tolower(b), b)
   osf <- grepl("^(?:10\\.17605/)?osf\\.io/[a-z0-9]{5}(?:$|[/?#])", b, perl = TRUE, ignore.case = TRUE)
   b[osf] <- tolower(sub("^(?:10\\.17605/)?(osf\\.io/[a-z0-9]{5}).*$", "\\1", b[osf], perl = TRUE, ignore.case = TRUE))
+  zen <- grepl("^zenodo\\.org/records?/[0-9]+/?(?:$|[?#])", b, perl = TRUE, ignore.case = TRUE)
+  b[zen] <- sub("^zenodo\\.org/records?/([0-9]+).*$", "zenodo.org/records/\\1", b[zen], perl = TRUE, ignore.case = TRUE)
   b
 }
 
@@ -248,9 +269,10 @@
   # website's name in small letters (and a DOI, which is the same in either
   # case); the form written in full is kept.
   same <- .repo_link_same_key(repos$repo_url)
-  # the form with a view-only key first, as only it opens a private project;
-  # then the project's own address before a file in it
-  first <- order(!grepl("view_only=", repos$repo_url, ignore.case = TRUE),
+  # the form with a view-only key or a draft's token first, as only it opens
+  # a private project or a draft; then the project's own address before a
+  # file in it
+  first <- order(!grepl("view_only=|[?&]token=", repos$repo_url, ignore.case = TRUE),
                  grepl("/files/", repos$repo_url, ignore.case = TRUE),
                  !grepl("^https?://", repos$repo_url, ignore.case = TRUE), seq_len(nrow(repos)))
   dup <- logical(nrow(repos))

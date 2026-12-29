@@ -10,10 +10,13 @@ ref_table(paper)
 \item{paper}{a paper or paperlist}
 }
 \value{
-a merged table
+a table with the columns \code{paper_id}, \code{bib_id}, \code{doi} and \code{text}
 }
 \description{
 Return a table with fixed DOIs and reference text from a paper object or concatenate tables across a list of paper objects.
+}
+\details{
+Every reference in the paper's \code{bib} table is kept. The \code{text} is NA for a reference that is not linked to a row of the paper's text: a bibr export has no \code{text_id} for a reference that bibr could not match to the text.
 }
 \examples{
 paper <- demopaper()

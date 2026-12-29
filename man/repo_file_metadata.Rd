@@ -18,7 +18,8 @@ repo_file_metadata(
   parts = NULL,
   checks = TRUE,
   results = NULL,
-  name = NULL
+  name = NULL,
+  tasks = FALSE
 )
 }
 \arguments{
@@ -105,6 +106,33 @@ later without \code{results}.}
 gives a title, and in its description; default the name of the folder
 \code{repo_dir}. Give it when the folder's name says nothing, as that of a
 folder of downloads.}
+
+\item{tasks}{if \code{TRUE}, find the experimental tasks (a Stroop task, a
+go/no-go task) in the trial-by-trial files that jsPsych, Inquisit,
+E-Prime and Behaverse write, and describe each as a \code{metacheck:Task}:
+its files, the number of participants and of trials, the columns of the
+response time, the accuracy and the condition, the mean and standard
+deviation of the participants' response times and accuracy (overall and
+per condition), and their split-half reliability. It reads every such
+file in full. The columns of the folder's other tables that hold the
+participants' averages of a task (a mean response time per condition,
+a percentage of errors) are listed as its \code{metacheck:summaryColumns}:
+each is compared with the averages of the trials under rules for
+excluding outlying trials (bounds and standard deviations, also those
+the scripts state), and listed when at least 70\% of the participants
+agree and the correlation is at least .9, with the rule that agrees
+best (\code{metacheck:trialExclusion}). A task whose name, files or folders
+carry the name of a task in the dictionary of tasks (the Cognitive
+Atlas, with tasks added by hand) also gets that name as
+\code{metacheck:standardName}, with the task's page in the Atlas when it
+has one (\code{sameAs}) and \code{metacheck:nameConfidence} ("high" when
+\code{paper} has the full name, else "medium"). A task whose columns fit
+certain tasks (a condition "congruent" fits a Stroop, a Simon and a
+flanker task) gets the fitting name that \code{paper} uses in at least two
+sentences. The files PsychoPy saves of one session (a file with every
+trial, a workbook and a file per loop) count once, and a task links
+to the PsychoPy program that wrote it (\code{metacheck:program}) when the
+deposit holds it.}
 }
 \value{
 the path of the file written, invisibly
@@ -186,7 +214,15 @@ repo_file_metadata(output_dir = out, paper = newer_paper,
 }\if{html}{\out{</div>}}
 
 The scales are found from the data itself, so a change to how they are
-found needs the checks, and the files, again.
+found needs the checks, and the files, again. The tasks can be added on
+their own: with \code{checks = FALSE} and \code{tasks = TRUE}, only the tasks are
+found in the files of \code{repo_dir} (the files the parts list), and the rest
+of the description is kept as the parts hold it. The tasks are named
+from \code{paper} when it is given, else from the paper the parts hold:
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{repo_file_metadata(repo, out, parts = "crate-parts.rds", checks = FALSE,
+                   tasks = TRUE)
+}\if{html}{\out{</div>}}
 
 A check that failed (it stopped with an error, or ran out of time) is
 named in the description (\code{metacheck:checksFailed}), and the parts note

@@ -1420,6 +1420,126 @@ test_that("reference modules run on a paper whose reference list could not be re
   expect_equal(names(rt), c("paper_id", "bib_id", "doi", "text"))
   mo <- module_run(p, "ref_replication")
   expect_equal(mo$traffic_light, "na")
+
+  # citations, and a reference list without any column
+  p <- demopaper()
+  p$bib <- data.frame()
+  expect_no_warning(mo <- module_run(p, "ref_consistency"))
+  expect_equal(mo$traffic_light, "na")
+})
+
+test_that("a reference without text is checked by its DOI", {
+  # a bibr export has no text_id for a reference it could not match to the
+  # text. Such a reference was dropped, and with it a retracted one
+  p <- demopaper()
+  p$bib$text_id[3] <- NA
+  details <- paste("Gino, Francesca; Wiltermuth, Scott S (2014). Evil Genius? How Dishonesty Can",
+                   "Lead to Greater Creativity. Psychological Science. https://doi.org/10.1177/0956797614520714")
+  report <- \(mo) paste(unlist(mo$report), collapse = "\n")
+
+  mo <- module_run(p, "ref_retraction")
+  expect_equal(mo$table$bib_id, 3)
+  expect_equal(mo$table$text, NA_character_)
+  expect_equal(mo$table$retractionwatch, "Retraction")
+  # the report says which reference it is, and that all five were checked
+  expect_match(report(mo), details, fixed = TRUE)
+  expect_match(report(mo), "We checked 5 references with DOIs.", fixed = TRUE)
+
+  asked <- NULL
+  local_mocked_bindings(pubpeer_comments = \(doi) {
+    asked <<- doi
+    data.frame(doi = doi, total_comments = ifelse(doi == "10.1177/0956797614520714", 1L, 0L),
+               url = "https://pubpeer.com/x", users = "Someone")
+  })
+  mo <- module_run(p, "ref_pubpeer")
+  expect_equal(asked, ref_table(p)$doi)
+  expect_equal(mo$table$bib_id, 3)
+  expect_match(report(mo), details, fixed = TRUE)
+
+  # an original that FLoRA has a replication of
+  q <- demopaper()
+  q$bib$text_id[2] <- NA
+  mo <- module_run(q, "ref_replication")
+  expect_equal(mo$table$bib_id, 2)
+  expect_match(report(mo), "Eagly, Alice H; Wood, Wendy (1999). The Origins of Sex Differences", fixed = TRUE)
+
+  # a replication that is in the reference list without text and without a DOI
+  # is cited: it is found by its title and first author in the list
+  cited <- q$bib[1, ]
+  cited$bib_id <- 6
+  cited$text_id <- NA
+  cited$doi <- NA
+  cited$title <- mo$table$replication_title
+  cited$authors <- "Zhang, Lingshan; Lee, Anthony J"
+  q$bib <- rbind(q$bib, cited)
+  expect_equal(nrow(module_run(q, "ref_replication")$table), 0)
+
+  mo <- module_run(p, "ref_summary")
+  expect_equal(mo$table$bib_id, 1:5)
+  expect_match(report(mo), details, fixed = TRUE)
+
+  # a list of papers
+  a <- p; a$paper_id <- "a"
+  b <- demopaper(); b$paper_id <- "b"
+  mo <- module_run(paperlist(a, b), "ref_retraction")
+  expect_equal(mo$table$paper_id, c("a", "b"))
+  expect_equal(is.na(mo$table$text), c(TRUE, FALSE))
+  expect_match(report(mo), details, fixed = TRUE)
+})
+
+test_that("every reference of bibr's example export is read, and no citation of one is missing", {
+  # An invented paper written by bibr, and the values to read from it: copies of
+  # valid/reader_contract.json and expected/reader_contract.json in bibr's
+  # tests/fixtures/schema_conformance (scienceverse/bibr#363).
+  # References 2 and 3 are not linked to the text; 1 and 2 are cited
+  p <- read(test_path("fixtures", "bibr12", "reader_contract.json"))
+  expected <- jsonlite::read_json(
+    test_path("fixtures", "bibr12", "reader_contract_expected.json"), simplifyVector = TRUE)
+
+  refs <- ref_table(p)
+  expect_equal(refs$bib_id, expected$references$bib_id)
+  expect_equal(refs$doi, expected$references$doi)
+  expect_equal(!is.na(refs$text), expected$references$has_text_row)
+  # the DOI of reference 2 is checked
+  expect_match(module_run(p, "ref_retraction")$report,
+               "We checked 2 of 3 references; 1 had no DOI.", fixed = TRUE)
+
+  mo <- module_run(p, "ref_consistency")
+  expect_equal(mo$summary_table$n_missing, expected$citations_without_reference)
+  expect_equal(mo$table$bib_id, setdiff(expected$references$bib_id, expected$cited_bib_ids))
+  # the report shows what the reference list has of the one that is not cited
+  expect_match(paste(mo$report, collapse = "\n"), "Marmotte, E. (1998).", fixed = TRUE)
+
+  # ref_accuracy prints the details it has, and no "NA" for the others
+  mock_no_search()
+  local_mocked_bindings(doi_ra = \(doi) data.frame(doi = doi, ra = NA_character_, exists = NA))
+  mo <- module_run(p, "ref_accuracy")
+  expect_match(paste(unlist(mo$report), collapse = "\n"), "<td>Marmotte, E. (1998).</td>", fixed = TRUE)
+})
+
+test_that(".ref_shown gives what the bib table has of a reference without text", {
+  p <- test_paper("x")
+  p$bib <- data.frame(
+    bib_id = 1:6, text_id = NA_integer_,
+    doi = c("10.1/a", "https://doi.org/10.1/b", NA, NA, "10.1/e", NA),
+    authors = c("Smith, J.", "Smith, J.", "The Archive", NA, "", NA),
+    year = c(2016L, NA, 2015L, 2014L, NA, NA),
+    title = c("A title?", "Another title.", NA, NA, NA, NA),
+    container = c("Journal", NA, NA, "Book", NA, NA))
+  refs <- ref_table(p)
+  # nothing in brackets or between full stops for what is not known, never "NA"
+  shown <- c("Smith, J. (2016). A title? Journal. https://doi.org/10.1/a",
+             "Smith, J. Another title. https://doi.org/10.1/b",
+             "The Archive (2015).", "(2014). Book.", "https://doi.org/10.1/e", NA)
+  expect_equal(.ref_shown(refs$text, refs, p), shown)
+
+  # only a reference without text is changed, in any order of the rows
+  expect_equal(.ref_shown(c("As printed", "", NA), refs[c(2, 3, 1), ], p),
+               c("As printed", shown[3], shown[1]))
+  # a bib table without these columns, and a bib_id that is not in it
+  p$bib <- p$bib[, c("bib_id", "text_id", "doi")]
+  expect_equal(.ref_shown(refs$text, refs, p)[1:3], c("https://doi.org/10.1/a", "https://doi.org/10.1/b", NA))
+  expect_equal(.ref_shown(NA_character_, data.frame(paper_id = p$paper_id, bib_id = 99L), p), NA_character_)
 })
 
 test_that("ref_summary labels unmatched references and keeps one row per reference (U119)", {

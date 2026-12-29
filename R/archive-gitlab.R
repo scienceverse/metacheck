@@ -107,9 +107,11 @@ gitlab_links <- function(paper) {
 #' @export
 #'
 #' @examples
+#' \dontrun{
 #' gitlab_repo("gitlab-org/gitlab")
 #' gitlab_repo("https://gitlab.com/gitlab-org/gitlab/")
 #' gitlab_repo("https://gitlab.com/gitlab-org/gitlab.git")
+#' }
 gitlab_repo <- function(repo) {
   if (length(repo) == 0) {
     return(NULL)
@@ -132,6 +134,9 @@ gitlab_repo <- function(repo) {
     httr2::req_perform()
 
   if (httr2::resp_status(resp) != 200) {
+    # any status but 404 says nothing about the project (#974)
+    reason <- .unread_reason(resp)
+    if (reason != "unfound") .unread_warning(path, reason, "gitlab.com")
     return(NULL)
   }
 
@@ -321,8 +326,14 @@ gitlab_tree_files <- function(repo) {
                 default_branch = NA_character_, license = NA_character_))
   }
   if (is.null(meta_resp) || httr2::resp_status(meta_resp) != 200) {
+    # GitLab answers 404 for a project that does not exist or is private;
+    # anything else says nothing about the project (#974)
+    reason <- .unread_reason(meta_resp)
     return(list(gated = TRUE,
-                reason = "invalid or inaccessible GitLab repository",
+                reason = switch(reason,
+                  unfound = "invalid or inaccessible GitLab repository",
+                  unreachable = "GitLab did not answer",
+                  paste("GitLab answered", reason)),
                 files  = NULL, default_branch = NA_character_,
                 license = NA_character_))
   }
@@ -361,10 +372,11 @@ gitlab_tree_files <- function(repo) {
                   default_branch = default_branch, license = license))
     }
     if (is.null(tree_resp) || httr2::resp_status(tree_resp) != 200) {
-      # no answer, a server error, or a later page that fails says nothing
-      # about the files: not listed, rather than listed in part or as empty
+      # GitLab answers 404 for a project without files. No answer, any other
+      # status, or a later page that fails says nothing about the files: not
+      # listed, rather than listed in part or as empty
       if (page > 1L || is.null(tree_resp) ||
-          httr2::resp_status(tree_resp) >= 500) {
+          httr2::resp_status(tree_resp) != 404) {
         return(list(gated = TRUE,
                     reason = "GitLab did not send the whole file list",
                     files = NULL, default_branch = default_branch,

@@ -58,7 +58,9 @@ history is on its page on ClinicalTrials.gov.
 
 Studies in a snapshot of the whole registry are read from it, without
 asking: set \code{options(metacheck.snapshot.dir = dir)} to a folder with
-\code{ctgov/ctgov.rds}, as made by \code{data-raw/ctgov_snapshot.R}.
+\code{ctgov/ctgov.parquet} or \code{ctgov/ctgov.rds}, as made by
+\code{data-raw/ctgov_snapshot.R}. Of the Parquet file only the studies asked for
+are read (the arrow package is needed); the R file is read whole.
 
 Otherwise studies are looked up in the online snapshot of
 \href{https://github.com/scienceverse/snapshots}{scienceverse/snapshots},

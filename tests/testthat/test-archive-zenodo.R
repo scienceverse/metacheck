@@ -623,3 +623,72 @@ test_that("zenodo_file_download stops trying files-archive after a 404 and says 
     "https://files.example/22222/plain.csv"))
   expect_false("Downloaded as one archive" %in% said)
 }))
+
+
+test_that("a Zenodo draft shared for review is read with its token", {
+  state <- metacheck:::.zenodo_draft_tokens
+  rm(list = ls(state, all.names = TRUE), envir = state)
+  withr::defer(rm(list = ls(state, all.names = TRUE), envir = state))
+
+  tok <- "eyJhbGci.eyJpZCI6IjQ0.Ab-c_d"
+  draft_url <- paste0("https://zenodo.org/records/25298245?preview=1&token=", tok)
+  expect_equal(.zenodo_draft_token(c(draft_url,
+                                     gsub("&", "&amp;", draft_url, fixed = TRUE),
+                                     "https://zenodo.org/records/25298245",
+                                     "https://data.caltech.edu/records/x?token=abc",
+                                     NA)),
+               c(tok, tok, NA, NA, NA))
+  expect_equal(unname(.zenodo_id(draft_url)), "25298245")
+
+  draft <- list(id = 25298245, title = "Data and code", status = "draft",
+                metadata = list(title = "Data and code"),
+                files = list(list(id = "f1", key = "trials.csv", size = 8, checksum = "md5:1",
+                                  links = list(self = "https://zenodo.org/api/records/25298245/draft/files/trials.csv/content"))))
+  asked <- character(0)
+  answer <- function(url, ...) {
+    asked <<- c(asked, url)
+    if (grepl("/draft?token=", url, fixed = TRUE))
+      list(httr2::response(status_code = 200L, headers = list(`Content-Type` = "application/json"),
+                           body = charToRaw(jsonlite::toJSON(draft, auto_unbox = TRUE))))
+    else list(httr2::response(status_code = 404L))
+  }
+  # the link with the token and the record's address alone: one lookup, of
+  # the draft, for both
+  info <- testthat::with_mocked_bindings(
+    zenodo_info(c(draft_url, "https://zenodo.org/records/25298245")),
+    online = function(...) TRUE,
+    .batch_query = answer
+  )
+  expect_equal(asked, paste0("https://zenodo.org/api/records/25298245/draft?token=", tok))
+  expect_equal(nrow(info), 2)
+  expect_equal(info$title, c("Data and code", "Data and code"))
+  expect_true(all(is.na(info$error)))
+  # a file's address is kept without the token, which the download adds
+  # (.auth_for_url()); the token is kept for the record
+  expect_equal(info$files[[1]][[1]]$links$self,
+               "https://zenodo.org/api/records/25298245/draft/files/trials.csv/content")
+  expect_equal(state[["25298245"]], tok)
+
+  # a draft link that no longer opens it: the record itself is asked
+  asked <- character(0)
+  gone <- testthat::with_mocked_bindings(
+    suppressWarnings(.zenodo_info(paste0("https://zenodo.org/records/999?preview=1&token=", tok))),
+    .batch_query = function(url, ...) { asked <<- c(asked, url); list(httr2::response(status_code = 404L)) }
+  )
+  expect_equal(asked, c(paste0("https://zenodo.org/api/records/999/draft?token=", tok),
+                        "https://zenodo.org/api/records/999"))
+  expect_equal(gone$error, "unfound")
+})
+
+test_that("a Zenodo record with and without a draft's token is one repository, kept with the token", {
+  tok <- "eyJhbGci.eyJpZCI6IjQ0.Ab-c_d"
+  repos <- data.frame(paper_id = "p", repo_type = "zenodo",
+                      repo_url = c(paste0("https://zenodo.org/records/25298245?preview=1&token=", tok),
+                                   "zenodo.org/records/25298245",
+                                   "https://zenodo.org/records/25298246"))
+  same <- .repo_link_same_key(repos$repo_url)
+  expect_equal(same[[1]], same[[2]])
+  expect_false(same[[1]] == same[[3]])
+  tidy <- .repo_links_tidy(repos, test_paper(text = "Data: zenodo.org/records/25298245"))
+  expect_equal(tidy$repo_url, repos$repo_url[c(1, 3)])
+})

@@ -80,6 +80,8 @@ extract_urls <- function(paper) {
 #'
 #' A "p" that is the subscript of another symbol is not a p-value: after a standing r or R, or a Greek letter, with "=" ("r p = .64" for a correlation, "R p = 3.83%", "alpha p = .95"), and written against a superscript 2 or a Delta with any comparison ("2p = .02" for partial eta squared whose eta was lost, "Delta p = .33" for a contingency). With "<" or ">" such a letter marks a significance level in a note ("a p < 0.05", "alpha p < 0.05"), and the p-value is kept. A value below 0 or above 1 is not a p-value when a unit follows it ("P = 2.9 um", "P = 6.02 MPa"), a logarithm comes before it ("-log10 P = 7.5") or the p is part of a ratio or a formula ("Ca/P = 1.67", "1-p").
 #'
+#' A nonsignificant result written without a p, as "n.s.", "ns" or "NS" after a test statistic with its value ("F(1, 47) = 0.02, n.s.", "t(115) = 0.58 ns", "all Fs < 1, ns"), is returned as "p = n.s.", with NA as its `p_value`. It is left out when the same result also has an exact p-value ("F(1, 38) = 0.5, p = .47, ns"), which has its own row, and when "ns" can be a time in nanoseconds ("T2 = 1.62 ns").
+#'
 #' A p-value written with a minus ("p = -.22") is not returned: no p-value is negative. `stat_p_exact` lists those as impossible.
 #'
 #' @param paper a paper object or paperlist object
@@ -136,9 +138,25 @@ extract_p_values <- function(paper) {
   place
 }
 
+# How many rows of each table's `contents` are its header, in the order of
+# paper_table(). Since export schema 12.7, bibr joins the header rows in the
+# first row of `contents` ("Unadjusted / p"), and `header_rows` counts the rows
+# they take in `html`. In older files it counts rows of `contents`. Each paper
+# of a list goes by its own schema version.
+.table_contents_depths <- function(paper) {
+  if (.is_paper_list(paper)) {
+    return(unlist(lapply(paper, .table_contents_depths), use.names = FALSE))
+  }
+  tb <- paper$table
+  version <- numeric_version(as.character(paper$info$schema_version[1L]), strict = FALSE)
+  if (isTRUE(version < "12.7") && "header_rows" %in% names(tb)) return(tb$header_rows)
+  rep(1L, NROW(tb))
+}
+
 # Split a table's contents (list of row character vectors) into a combined
-# header vector and remaining data rows, honouring bibr 12.6+/13.0 `header_rows`
-# when > 1. For header_rows = NA / 1L, returns row 1 and rows 2..N unchanged.
+# header vector and remaining data rows. `header_rows` is how many rows of
+# `content` are the header (.table_contents_depths()); for NA / 1L, returns row
+# 1 and rows 2..N unchanged.
 .table_split_header <- function(content, header_rows = NA_integer_) {
   if (!is.list(content) || length(content) < 2L) return(NULL)
   h <- suppressWarnings(as.integer(header_rows[[1L]]))
@@ -179,15 +197,14 @@ extract_p_values <- function(paper) {
   number <- paste0("(?:0?\\.\\d+|1\\.0+|\\d\\.?\\d*\\s*(?:[eE]\\s*-\\s*\\d+|[x\u00d7]\\s*10\\s*\\^?\\s*-\\s*\\d+)|",
                    "(?i:n\\.?s\\.?))")
   cell_value <- paste0("^\\s*(", comp, ")?\\s*(", number, ")\\s*[*\u2217\u2020\u2021\u00a7a-z]*\\s*$")
-  has_hr <- "header_rows" %in% names(tb)
+  depths <- .table_contents_depths(paper)
   out <- list()
   for (i in seq_len(nrow(tb))) {
     ct <- tb$contents[[i]]
     if (!is.list(ct) || length(ct) < 2 || is.na(tb$text_id[[i]])) next
-    split_tbl <- .table_split_header(ct, if (has_hr) tb$header_rows[[i]] else NA_integer_)
+    split_tbl <- .table_split_header(ct, depths[[i]])
     if (is.null(split_tbl)) next
-    header <- sub("^.* / ", "", split_tbl$header)
-    p_col <- which(.stat_family(header) %in% "p")
+    p_col <- which(.table_header_family(split_tbl$header) %in% "p")
     found <- character(0)
     for (row in split_tbl$data) {
       for (k in seq_along(row)) {
@@ -394,7 +411,64 @@ extract_p_values <- function(paper) {
     p <- p[!whole, , drop = FALSE]
   }
 
+  # "n.s." without a p, after a test statistic: "F(1, 47) = 0.02, n.s." (#949)
+  ns <- .p_ns_alone(paper)
+  if (!is.null(ns)) {
+    ns$place <- .p_place(ns, paper)
+    ns$p_comp <- "="
+    ns$p_value <- NA_real_
+    ns$p_name <- NA_character_
+    p <- dplyr::bind_rows(p, ns[intersect(names(ns), names(p))])
+  }
+
   return(p)
+}
+
+# The nonsignificant results written without a p, as "n.s.", "ns" or "NS" after
+# a test statistic with its value: "F(1, 47) = 0.02, n.s." (#949). NULL when a
+# paper has none. `text` is "p = n.s.", as .p_table_cells() writes a cell with
+# "n.s.": .p_clause() searches for `text` in the sentence, and would find "ns"
+# in "conditions". The plural names ("all Fs < 1, ns") are here and not in
+# .test_stat_head, which .p_not_test() and .reports_test() also use.
+.p_ns_alone <- function(paper) {
+  ns <- "(?:[nN]\\.\\s?[sS]\\.?+|ns|NS)(?!\\w)"
+  comp <- "[=<>\u2264\u2265\u00bc]"
+  value <- "[-\u2212\u00c0]?\\s*(?:\\d+(?:,\\d{3})*(?:\\.\\d+)?|\\.\\d+)"
+  # "Fs < 1, ns", "all ts(19) < 1.5, ns", "F's < 1, ns"
+  plural <- paste0("(?<![\\w\u0370-\u03ff-])(?:[tFzZrUWHQBbd]|\u03b2|\u03c7\\s?[\u00b22])[0-9]{0,2}['\u2019]?s\\s*",
+                   "(?:\\([^()]{0,40}\\)|\\[[^][]{0,40}\\])?\\s*", comp, "\\s*[-\u2212\u00c0]?\\s*")
+  stat <- paste0("(?:", .test_stat_head, "|", plural, ")(?:\\d+(?:\\.\\d+)?|\\.\\d+)")
+  # at most three other values between them: "MSE = 133,716"
+  item <- paste0("(?:\\s*[,;]\\s*(?!(?:[A-Za-z]+\\s+){0,3}[pP]s?\\b)[^\\s,;()=<>][^,;()=<>]{0,18}", comp,
+                 "\\s*(?:", value, "|\\[[^][]{0,30}\\]))")
+  # no exact p-value of the same result directly after it. The full stop of
+  # "n.s." is matched with ?+ in `ns`: given up, it would hide the p-value in
+  # "n.s. (p > 0.25)", and the result would count twice
+  no_p_after <- "(?!\\s*[,;(]?\\s*(?:(?:all|both|with)\\s+){0,2}[pP]s?\\s*[=<>\u2264\u2265]\\s*\\d*\\.\\d)"
+  # after a comma, a semicolon or a bracket: "F(1, 27) = 1.78, ns"
+  mark <- paste0(stat, item, "{0,3}\\s*[)\\]]?\\s*[,;(\\[]\\s*\\K", ns, no_p_after)
+  # after a space, written with full stops: "B = -0.08 n.s."
+  dots <- paste0(stat, "\\s+\\K[nN]\\.\\s?[sS]\\.?+(?!\\w)", no_p_after)
+  # after a space, when the statistic has degrees of freedom: "t(115) = 0.58
+  # ns". Without them "ns" can be nanoseconds ("T2 = 1.62 ns")
+  df <- paste0("(?<![\\w\u0370-\u03ff-])(?:t|F|z|Z|r|\u03c7\\s?[\u00b22\u2082]?|X\\s?[2\u00b2]|H|U|W|Q)[0-9]{0,4}(?:['\u2019]?s)?\\s*",
+               "(?:\\([^()]{0,40}\\)|\\[[^][]{0,40}\\])\\s*\\|?\\s*", comp, "\\s*", value, "\\s+\\K", ns, no_p_after)
+  # an exact p-value of the same result before it: "p = 0.47, d = 0.01, ns"
+  p_before <- paste0("(?<!\\w)[pP]s?\\s*[=<>\u2264\u2265]\\s*\\d*\\.\\d+",
+                     "(?:\\s*[,;]\\s*(?!(?:[A-Za-z]+\\s+){0,3}(?:t|F|z|Z|r|H|U|W|Q|\u03b2|\u03c7|X)[0-9]{0,2}(?:['\u2019]?s)?\\b)[^\\s,;()=<>][^,;()=<>]{0,18}[=<>]\\s*", value, "){1,3}\\s*[,;]\\s*$")
+  sent <- text_search(paper, "(?<!\\w)(?:[nN]\\.\\s?[sS]|ns|NS)(?!\\w)", return = "sentence", perl = TRUE, ignore.case = FALSE)
+  if (!nrow(sent)) return(NULL)
+  at <- lapply(c(mark, dots, df), \(x) gregexpr(x, sent$text, perl = TRUE))
+  n <- vapply(seq_len(nrow(sent)), \(i) {
+    h <- sort(unique(unlist(lapply(at, \(g) as.integer(g[[i]])))))
+    h <- h[h > 0]
+    if (!length(h)) return(0L)
+    sum(!grepl(p_before, substring(sent$text[[i]], 1, h - 1L), perl = TRUE))
+  }, 0L)
+  out <- sent[rep(seq_len(nrow(sent)), n), , drop = FALSE]
+  if (!nrow(out)) return(NULL)
+  out$text <- "p = n.s."
+  out
 }
 
 

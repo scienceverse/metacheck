@@ -243,6 +243,15 @@ test_that("GitLab's and OpenAlex's limits are recorded", local({
   expect_null(.openalex_limit(httr2::response(status_code = 200)))
 }))
 
+test_that("openalex_doi() says that the limit is reached, not that a DOI is not found", local({
+  local_no_keys()
+  local_mocked_bindings(online = function(...) TRUE)
+  httr2::local_mocked_responses(function(req) httr2::response(
+    429, url = req$url, headers = list(`Retry-After` = "13604")))
+  res <- openalex_doi("10.7717/peerj.4375")
+  expect_match(res[[1]]$error, "^API rate limit exhausted: OpenAlex's limit")
+}))
+
 test_that("openalex_key gets and sets the key, sent as a Bearer header", local({
   local_no_keys()
   expect_equal(openalex_key(), "")

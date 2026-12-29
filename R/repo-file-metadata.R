@@ -64,8 +64,10 @@
   # checks run as before, without the paper
   args <- list(repo_check = list(local_path = path, local_only = TRUE),
                data_check = list(local_only = TRUE, describe_only = TRUE),
+               # (the tasks of the RO-Crate are found by repo_file_metadata()
+               # itself, in every file of the folder: not here a second time)
                codebook_check = list(local_only = TRUE, extract_scales = isTRUE(scales),
-                                     deposit_files = deposit_files))
+                                     extract_tasks = FALSE, deposit_files = deposit_files))
   tryCatch(report_module_run(if (isTRUE(scales)) paper %||% test_paper() else test_paper(),
                              names(args), args = args),
            error = function(e) list())
@@ -645,7 +647,13 @@
   # a LICENSE at the top of the whole folder, when nothing else is known
   if (!length(out) && any(at_top & depth == 0))
     out <- list(list(`@id` = ids[at_top & depth == 0][1]))
-  out <- unique(out)
+  # one licence that two platforms spell differently (GitHub's "MIT" and
+  # Zenodo's "mit-license", "CC-BY-4.0" and "cc-by-4.0") is written once,
+  # as it was found first: names are compared in small letters, without a
+  # last word "license" and without spaces, dashes and underscores
+  same <- function(x) if (is.character(x))
+    gsub("[ _-]", "", sub("[ _-]*licen[cs]e$", "", tolower(x))) else x
+  out <- out[!duplicated(lapply(out, same))]
   if (!length(out)) .FAIR_repo_unknown else if (length(out) == 1) out[[1]] else out
 }
 
@@ -666,13 +674,19 @@
 # (metacheck:repositoriesIncomplete) and the files that were not downloaded
 # (metacheck:filesNotDownloaded), each with the reason. `failed` names the
 # checks that failed (metacheck:checksFailed), so that what they would have
-# described is not taken to be absent. Returns the path of the file.
+# described is not taken to be absent. `paper_tasks` are the tasks the paper
+# names (.task_paper_tasks(), or NULL when the tasks were not looked for):
+# the study as a whole lists them (metacheck:tasksNamedInPaper), also the
+# ones that no file could be tied to. Returns the path of the file.
 .repo_metadata_write <- function(output_dir, name, url, files, variables, rows, licence,
                                  paper = NULL, funding = NULL, scales = list(),
-                                 unassigned = list(), downloads = NULL, failed = character(0)) {
+                                 unassigned = list(), downloads = NULL, failed = character(0),
+                                 tasks = list(), paper_tasks = NULL) {
   ids <- .repo_metadata_id(files$path)
   vars <- .rocrate_variables(variables)
   sc <- .rocrate_scales(scales, unassigned, vars, taken = ids)
+  # the experimental tasks in the trial-level files (.repo_metadata_tasks())
+  tk <- .rocrate_tasks(tasks, ids)
   vars$entities <- sc$variables
   rows_of <- rows
   if (length(rows_of)) names(rows_of) <- .repo_metadata_id(names(rows_of))
@@ -697,6 +711,7 @@
       Filter(Negate(is.null), list(
         `metacheck:scales` = if (length(sc$by_file[[ids[i]]])) .rocrate_ref(sc$by_file[[ids[i]]]),
         `metacheck:ratingColumnsNotInScale` = if (length(sc$free[[ids[i]]])) .rocrate_ref(sc$free[[ids[i]]]),
+        `metacheck:tasks` = if (length(tk$by_file[[ids[i]]])) .rocrate_ref(tk$by_file[[ids[i]]]),
         `metacheck:stored`        = if (!is.na(files$stored[i])) files$stored[i],
         `metacheck:notStoredReason` = if (!is.na(files$reason[i])) files$reason[i],
         # a file the repository lists that was not downloaded, and a file in
@@ -750,11 +765,13 @@
         url = downloads$missing$repo_url[i],
         `metacheck:reason` = downloads$missing$reason[i])),
     `metacheck:checksFailed` = if (length(failed)) as.list(sort(unique(failed))),
+    `metacheck:tasksNamedInPaper` = .rocrate_paper_tasks(paper_tasks),
     variableMeasured = if (length(vars$ids)) ref(vars$ids),
     about         = c(study$about, ref(vapply(pl$credit, `[[`, character(1), "@id")))))
   crate <- list(
     `@context` = .rocrate_context(),
     `@graph` = c(list(.rocrate_descriptor(), root), file_entities, sc$osd_entities, vars$entities, sc$entities,
+                 tk$entities,
                  pl$paper_entity, pl$grant, pl$funders, study$design, study$lifecycle,
                  pl$credit, pl$author_entities, pl$contacts, pl$reference_entities))
 
@@ -914,6 +931,32 @@
 #'   gives a title, and in its description; default the name of the folder
 #'   `repo_dir`. Give it when the folder's name says nothing, as that of a
 #'   folder of downloads.
+#' @param tasks if `TRUE`, find the experimental tasks (a Stroop task, a
+#'   go/no-go task) in the trial-by-trial files that jsPsych, Inquisit,
+#'   E-Prime and Behaverse write, and describe each as a `metacheck:Task`:
+#'   its files, the number of participants and of trials, the columns of the
+#'   response time, the accuracy and the condition, the mean and standard
+#'   deviation of the participants' response times and accuracy (overall and
+#'   per condition), and their split-half reliability. It reads every such
+#'   file in full. The columns of the folder's other tables that hold the
+#'   participants' averages of a task (a mean response time per condition,
+#'   a percentage of errors) are listed as its `metacheck:summaryColumns`:
+#'   each is compared with the averages of the trials under rules for
+#'   excluding outlying trials (bounds and standard deviations, also those
+#'   the scripts state), and listed when at least 70% of the participants
+#'   agree and the correlation is at least .9, with the rule that agrees
+#'   best (`metacheck:trialExclusion`). A task whose name, files or folders
+#'   carry the name of a task in the dictionary of tasks (the Cognitive
+#'   Atlas, with tasks added by hand) also gets that name as
+#'   `metacheck:standardName`, with the task's page in the Atlas when it
+#'   has one (`sameAs`) and `metacheck:nameConfidence` ("high" when
+#'   `paper` has the full name, else "medium"). A task whose columns fit
+#'   certain tasks (a condition "congruent" fits a Stroop, a Simon and a
+#'   flanker task) gets the fitting name that `paper` uses in at least two
+#'   sentences. The files PsychoPy saves of one session (a file with every
+#'   trial, a workbook and a file per loop) count once, and a task links
+#'   to the PsychoPy program that wrote it (`metacheck:program`) when the
+#'   deposit holds it.
 #'
 #' @details
 #' ## Writing the description again from its parts
@@ -931,7 +974,16 @@
 #' ```
 #'
 #' The scales are found from the data itself, so a change to how they are
-#' found needs the checks, and the files, again.
+#' found needs the checks, and the files, again. The tasks can be added on
+#' their own: with `checks = FALSE` and `tasks = TRUE`, only the tasks are
+#' found in the files of `repo_dir` (the files the parts list), and the rest
+#' of the description is kept as the parts hold it. The tasks are named
+#' from `paper` when it is given, else from the paper the parts hold:
+#'
+#' ```
+#' repo_file_metadata(repo, out, parts = "crate-parts.rds", checks = FALSE,
+#'                    tasks = TRUE)
+#' ```
 #'
 #' A check that failed (it stopped with an error, or ran out of time) is
 #' named in the description (`metacheck:checksFailed`), and the parts note
@@ -950,7 +1002,8 @@
 repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents = NULL,
                                paper = NULL, psychds = FALSE, quiet = FALSE,
                                listing = NULL, licence = NULL, scales = FALSE,
-                               parts = NULL, checks = TRUE, results = NULL, name = NULL) {
+                               parts = NULL, checks = TRUE, results = NULL, name = NULL,
+                               tasks = FALSE) {
   if (!is.null(licence) && !is.character(licence))
     stop("`licence` must be a character vector", call. = FALSE)
   if (!is.null(parts) && (!is.character(parts) || length(parts) != 1 || is.na(parts)))
@@ -962,6 +1015,13 @@ repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents
   if (!is.null(results) && !(is.list(results) && any(c("repo_check", "data_check") %in% names(results))))
     stop("`results` must be the results of repo_check and data_check, as report_module_run() returns them",
          call. = FALSE)
+  # one session for the checks and the search for tasks, so that the tasks
+  # are found in the tables the data checks read, where they read them in
+  # full (.task_read_table()), and those files are not read twice
+  if (isTRUE(tasks) && isTRUE(checks)) {
+    session_owned <- .session_enter()
+    on.exit(.session_exit(session_owned), add = TRUE)
+  }
   step <- function(what, expr) {
     t0 <- Sys.time()
     out <- expr
@@ -1026,6 +1086,9 @@ repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents
     }
     files$reason[is.na(files$reason) | !nzchar(files$reason)] <- NA_character_
     p <- .rocrate_part_set(p, "files", files)
+    # the experimental tasks in the trial-level files of the folder
+    p <- .rocrate_part_set(p, "tasks", if (isTRUE(tasks))
+      step("tasks in the trial-level files", .task_standard_names(.repo_metadata_tasks(full, files$path), paper)))
     # what is known from elsewhere is as given now, also when not given
     for (given in c("url", "listing", "licence", "paper"))
       p <- .rocrate_part_set(p, given, get(given))
@@ -1039,6 +1102,20 @@ repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents
     for (given in c("url", "listing", "licence", "paper"))
       if (!is.null(get(given))) p <- .rocrate_part_set(p, given, get(given))
     if (!is.null(name)) p$name <- name
+    # the tasks alone, found in the files of the folder that the parts list:
+    # a description made without them gets them without running the checks
+    if (isTRUE(tasks)) {
+      if (!is.character(repo_dir) || length(repo_dir) != 1 || !dir.exists(repo_dir))
+        stop("With `checks = FALSE`, `tasks = TRUE` needs `repo_dir`, the folder of the repository's files",
+             call. = FALSE)
+      full <- normalizePath(repo_dir, winslash = "/", mustWork = TRUE)
+      # the paper the tasks are named from: the one given now, else the one
+      # the parts hold (a crate written again from its parts is mostly given
+      # no paper), so that a name the paper uses is not lost
+      p <- .rocrate_part_set(p, "tasks", step("tasks in the trial-level files",
+        .task_standard_names(.repo_metadata_tasks(full, .rocrate_part(p, "files")$path),
+                             .rocrate_part(p, "paper"))))
+    }
   }
 
   # the funding the paper states, as FAIR_repo() finds it
@@ -1068,6 +1145,8 @@ repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents
 #   licence  the licences the repositories state
 #   paper    the paper the files belong to
 #   funding  the funding the paper states (.FAIR_repo_funding())
+#   tasks    the experimental tasks in the trial-level files
+#            (.repo_metadata_tasks())
 # of which only `files` must be there. With `psychds`, the variables are also
 # written with Psych-DS's names, completing the repository's own
 # dataset_description.json `own` (a path) when there is one.
@@ -1146,6 +1225,10 @@ repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents
                                scales = unlist(lapply(found, `[[`, "scales"), recursive = FALSE) %||% list(),
                                unassigned = unlist(lapply(found, `[[`, "unassigned"), recursive = FALSE) %||% list(),
                                downloads = downloads,
+                               tasks = part("tasks") %||% list(),
+                               # (only when the tasks were looked for)
+                               paper_tasks = if (!is.null(part("tasks")) && .is_paper(paper))
+                                 tryCatch(.task_paper_tasks(paper), error = function(e) NULL),
                                failed = Filter(function(check)
                                  any(vapply(part(check) %||% list(), function(k) isTRUE(k$failed), logical(1))),
                                  c("repo_check", "data_check", "codebook_check")))
