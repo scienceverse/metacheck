@@ -204,6 +204,21 @@ test_that("data_read_head recovers a data frame from an .RData workspace", {
   expect_equal(nrow(df), 5)
 })
 
+test_that("an .RData workspace is read whatever the length of the functions that find its tables", {
+  skip_if_not_installed("processx")
+  # the text of these functions was part of the text sprintf() fills in, which
+  # may have 8,192 bytes: under covr, which adds a line for each line of code,
+  # no .RData file was read
+  f <- withr::local_tempfile(fileext = ".RData")
+  d <- data.frame(id = 1:5, score = 1:5 / 2)
+  save(d, file = f)
+  longer <- .r_object_table
+  # "%" has a meaning in sprintf() and must stay as it is
+  body(longer) <- call("{", strrep("50% of a long text ", 600), body(.r_object_table))
+  local_mocked_bindings(.r_object_table = longer)
+  expect_equal(.read_rdata_isolated(f), d)
+})
+
 test_that("data_read_head reads the largest table of an .RData workspace", {
   skip_if_not_installed("processx")
   # the tables of a workspace have no fixed order: of the data and a two-row
