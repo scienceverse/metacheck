@@ -335,7 +335,9 @@
 .table_header_family <- function(header) {
   parts <- strsplit(header, " / ", fixed = TRUE)
   last <- vapply(parts, function(p) if (length(p)) p[[length(p)]] else "", character(1))
-  fam <- vapply(last, .stat_family, character(1), USE.NAMES = FALSE)
+  # (all headings in one call: .stat_family() takes a vector, and one call per
+  # heading took most of the time of reading a paper's tables)
+  fam <- if (length(last)) .stat_family(last) else character(0)
   below_p <- vapply(parts, function(p) {
     any(grepl("^(p|p[-. ]?values?|sig\\.?)$", trimws(tolower(p[-length(p)]))))
   }, logical(1))

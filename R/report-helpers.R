@@ -1387,7 +1387,7 @@ scroll_table <- function(table,
     .report_sanitize_table_html(gsub("_", "_<wbr>", col_names, fixed = TRUE))
   }
   hdr_cells <- vapply(seq_len(nc), function(j) {
-    cls <- if (numeric_cols[[j]]) ' class="dt-right"' else ""
+    cls <- if (numeric_cols[[j]]) ' class="n"' else ""
     paste0("<th", cls, ">", hdr_labels[[j]], "</th>")
   }, character(1L))
   header_html <- paste(hdr_cells, collapse = "")
@@ -1411,7 +1411,7 @@ scroll_table <- function(table,
       txt <- gsub("\r\n|\r|\n", "<br>", txt, perl = TRUE)
       txt <- .report_sanitize_table_html(txt)
     }
-    cls <- if (numeric_cols[[j]]) ' class="dt-right"' else ""
+    cls <- if (numeric_cols[[j]]) ' class="n"' else ""
     na_attr <- ifelse(na_mask, ' data-na="1"', "")
     paste0("<td", cls, na_attr, ">", txt, "</td>")
   })
@@ -1500,7 +1500,7 @@ scroll_table <- function(table,
     ".datatables .dt-scroll { overflow-x: auto; }\n",
     "table.dataTable { width: 100%; border-collapse: collapse; border: 1px solid #d8dee2; }\n",
     "table.dataTable th, table.dataTable td { padding: 0.35em 0.6em; border: 1px solid #d8dee2; vertical-align: top; text-align: left; }\n",
-    "table.dataTable .dt-right { text-align: right; }\n",
+    "table.dataTable .n { text-align: right; }\n",
     "table.dataTable tr.odd { background-color: #ffffff; }\n",
     "table.dataTable tr.even { background-color: #f6f7f7; }\n",
     ".quarto-dark table.dataTable, .quarto-dark table.dataTable th, .quarto-dark table.dataTable td { border-color: #555; }\n",
@@ -1816,6 +1816,25 @@ collapse_section <- function(text, title = "Learn More",
     return(sprintf("We checked %d reference%s with DOIs.", n_doi, plural(n_doi)))
   }
   sprintf("We checked %d of %d references; %d had no DOI.", n_doi, n_all, n_all - n_doi)
+}
+
+# The sentence, with a space before it, that the summary of these checks ends
+# with when add_bib_match() could not search for the DOI of a reference
+# without one, because Crossref did not answer; "" otherwise. Such a reference
+# is not checked, and the report read as if it had been searched for: a
+# retracted article cited without its DOI was missed (#541). `refs` has the
+# paper_id, bib_id and doi of ref_table().
+.ref_lookup_failed_text <- function(paper, refs) {
+  papers <- if (.is_paper_list(paper)) paper else list(paper)
+  failed <- unlist(lapply(papers, \(p) {
+    ids <- attr(p$bib_match, "failed_bib_ids")
+    if (length(ids)) paste(p$paper_id, ids, sep = "\001")
+  }), use.names = FALSE)
+  no_doi <- is.na(refs$doi) | !nzchar(refs$doi)
+  n <- length(intersect(failed, paste(refs$paper_id, refs$bib_id, sep = "\001")[no_doi]))
+  if (n == 0) return("")
+  sprintf(" For %d reference%s without a DOI, the search for the DOI in Crossref failed, so %s not checked. Look up the references again and repeat this check.",
+          n, plural(n), if (n == 1) "it was" else "they were")
 }
 
 # The references as the report of a reference check shows them: their text

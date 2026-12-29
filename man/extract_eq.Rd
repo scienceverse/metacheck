@@ -4,10 +4,12 @@
 \alias{extract_eq}
 \title{Extract Equations}
 \usage{
-extract_eq(paper)
+extract_eq(paper, tables = TRUE)
 }
 \arguments{
 \item{paper}{a paper object or paperlist object}
+
+\item{tables}{whether to also list the equations in the cells of the paper's tables, each table row read as one line of text (see \code{\link[=text_search]{text_search()}}); such a row has a \code{text_id} of 1,000,000,000 or more}
 }
 \value{
 a data frame with one row per equation and the columns \code{lhs} (the statistic name, e.g. "t", "F", "p"), \code{df} (parenthetical degrees of freedom such as "(28)" or "(2, 57)", otherwise NA), \code{comp} (the comparator, e.g. "="), \code{rhs} (the reported value as text), \code{grp_id} (groups equations in the same sentence), \code{text_id}, and \code{paper_id}.

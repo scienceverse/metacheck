@@ -1383,14 +1383,16 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
   # another object (a list, an object of a package) when the workspace holds
   # no data frame itself. Those two functions are written into the script,
   # because metacheck is not loaded there.
-  code <- function(f) gsub("%", "%%", paste(deparse(f), collapse = "\n"), fixed = TRUE)
-  script <- sprintf(paste(
+  # They are put before the text that sprintf() fills in, not into it: it
+  # stops when that text is longer than 8,192 bytes, which it was when covr
+  # had added its counts to the functions.
+  code <- function(f) paste(deparse(f), collapse = "\n")
+  functions <- paste("find_tables <-", code(.r_object_tables), "\none_table <-", code(.r_object_table))
+  script <- paste(functions, sprintf(paste(
     "con <- file(nullfile(), open='wt'); sink(con, type='message')",
     "e <- new.env()",
     "ok <- tryCatch({ load(%s, envir = e); TRUE }, error = function(x) FALSE)",
     "sink(type='message'); close(con)",
-    paste("find_tables <-", code(.r_object_tables)),
-    paste("one_table <-", code(.r_object_table)),
     "df <- NULL; found <- list(tables = list(), classes = list()); chosen <- NULL",
     "if (ok) { objs <- as.list(e); objs <- objs[order(names(objs))]",
     "  found <- tryCatch(find_tables(objs, top = 1L), error = function(x) found)",
@@ -1417,7 +1419,7 @@ data_read_head <- function(path, n_rows = 5, sheet = NULL) {
     # compressing a table of 160,000 rows took 3 to 4 of the 7 seconds
     "saveRDS(list(df = df, info = info), %s, compress = FALSE)",
     sep = "\n"),
-    deparse(path), if (is.finite(nmax)) nmax else "Inf", deparse(out_rds))
+    deparse(path), if (is.finite(nmax)) nmax else "Inf", deparse(out_rds)), sep = "\n")
 
   # in a separate process that is stopped before the computer runs out of
   # memory (.run_memory_guarded()), whatever the file's size: restoring a

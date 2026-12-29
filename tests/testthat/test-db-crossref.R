@@ -531,6 +531,28 @@ test_that("add_bib_match records looked_up provenance per paper in a batch", {
   expect_null(attr(out[[2]]$bib_match, "looked_up"))
 })
 
+test_that("add_bib_match counts refused lookups as failed and names the references (#541)", {
+  p1 <- test_paper("P_mixed")
+  p1$bib <- data.frame(bib_id = 1:3, doi = c("10.1098/ok", "10.1098/refused", "10.1098/none"),
+                       title = "T", container = "J", authors = "Smith, A")
+  p2 <- test_paper("P_refused")
+  p2$bib <- p1$bib[2, ]
+  answers <- data.frame(DOI = p1$bib$doi, title = c("T", NA, NA),
+                        error = c(NA, "HTTP 429", "HTTP 404"))
+  local_mocked_bindings(crossref_doi = \(doi, ...) answers[match(doi, answers$DOI), ])
+
+  # one paper: HTTP 404 is an answer, HTTP 429 is not
+  expect_message(out <- add_bib_match(p1), "1 of 3 reference lookups did not complete")
+  expect_equal(attr(out$bib_match, "failed_bib_ids"), 2L)
+  expect_true(attr(out$bib_match, "looked_up"))
+
+  # a list: each paper has its own
+  expect_message(out <- add_bib_match(paperlist(p1, p2)), "2 of 4 reference lookups")
+  expect_equal(attr(out[[1]]$bib_match, "failed_bib_ids"), 2L)
+  expect_equal(attr(out[[2]]$bib_match, "failed_bib_ids"), 2L)
+  expect_null(attr(out[[2]]$bib_match, "looked_up"))
+})
+
 test_that("crossref_query offline returns one row per structured reference and add_bib_match does not error", {
   local_mocked_bindings(online = \(...) FALSE)
   p <- test_paper("Offline test")

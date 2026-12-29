@@ -990,13 +990,15 @@ add_bib_match <- function(paper, min_score = 50) {
   cr_data <- dplyr::bind_rows(cr_data_doi, cr_data_no)
 
   # Warn about lookups that did not complete for network reasons (offline,
-  # dropped connection, timeout, or a 5xx server error), as opposed to a DOI
+  # dropped connection, timeout, a 5xx server error, or a refusal for too many
+  # requests: HTTP 429), as opposed to a DOI
   # CrossRef genuinely could not find ("Not Found"). A network failure means the
   # bib_match table is incomplete, so downstream checks that treat a missing
-  # match as a problem (e.g. flagging an unresolvable DOI) could misfire. We do
-  # not store this in bib_match; we surface it here, at lookup time.
+  # match as a problem (e.g. flagging an unresolvable DOI) could misfire. The
+  # references are kept in the attribute "failed_bib_ids" of bib_match, which
+  # is lost when the paper is saved (#541).
   net_err_vec <- if (!is.null(cr_data$error)) {
-    grepl("offline|connection|timeout|failed|http 5",
+    grepl("offline|connection|timeout|failed|http (429|5)",
           tolower(cr_data$error)) %in% TRUE
   } else {
     rep(FALSE, nrow(cr_data))
@@ -1079,8 +1081,14 @@ add_bib_match <- function(paper, min_score = 50) {
     pi <- cr_data$paper_id == pid
     any(pi) && !all(net_err_vec[pi])
   }
+  # the references whose lookup failed, NULL (no attribute) when there are none
+  failed_ids <- \(pid) {
+    ids <- cr_data$bib_id[net_err_vec & cr_data$paper_id == pid]
+    if (length(ids)) ids
+  }
   if (.is_paper(paper)) {
     bib_match_table$paper_id <- NULL
+    attr(bib_match_table, "failed_bib_ids") <- failed_ids(paper$paper_id)
     if (paper_looked_up(paper$paper_id)) {
       attr(bib_match_table, "looked_up") <- TRUE
       attr(bib_match_table, "doi_bib_ids") <- bib$bib_id[bib$paper_id == paper$paper_id & has_doi]
@@ -1090,6 +1098,7 @@ add_bib_match <- function(paper, min_score = 50) {
     paper <- lapply(paper, \(p) {
       bib_match_i <- bib_match_table[bib_match_table$paper_id == p$paper_id, ]
       bib_match_i$paper_id <- NULL
+      attr(bib_match_i, "failed_bib_ids") <- failed_ids(p$paper_id)
       if (paper_looked_up(p$paper_id)) {
         attr(bib_match_i, "looked_up") <- TRUE
         attr(bib_match_i, "doi_bib_ids") <- bib$bib_id[bib$paper_id == p$paper_id & has_doi]

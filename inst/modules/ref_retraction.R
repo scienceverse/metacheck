@@ -33,6 +33,8 @@ ref_retraction <- function(paper, llm = llm_use()) {
   refs <- ref_table(paper)
   # the number of references, with and without a DOI
   n_refs <- nrow(unique(refs[, c("paper_id", "bib_id")]))
+  # said when the search for a DOI failed (#541)
+  failed_text <- .ref_lookup_failed_text(paper, refs)
   bib <- refs |>
     dplyr::filter(!is.na(doi), doi != "")
 
@@ -40,7 +42,7 @@ ref_retraction <- function(paper, llm = llm_use()) {
   if (nrow(bib) == 0) {
     norefs <- list(
       traffic_light = "na",
-      summary_text = "We found no references with DOIs"
+      summary_text = paste0("We found no references with DOIs.", failed_text)
     )
     return(norefs)
   }
@@ -105,7 +107,8 @@ ref_retraction <- function(paper, llm = llm_use()) {
 
   # summary_text & report ----
   if (nrow(table) == 0) {
-    summary_text <- "No citations to articles in the RetractionWatch database were found."
+    summary_text <- paste0(
+      "No citations to articles in the RetractionWatch database were found.", failed_text)
     report <- sprintf(
       "%s %s",
       .ref_checked_text(sum(!is.na(bib$doi)), n_refs), summary_text
@@ -113,9 +116,10 @@ ref_retraction <- function(paper, llm = llm_use()) {
   } else {
     ## sumary_text ----
     summary_text <- sprintf(
-      "You cited %d article%s in the RetractionWatch database.",
+      "You cited %d article%s in the RetractionWatch database.%s",
       nrow(table),
-      plural(nrow(table))
+      plural(nrow(table)),
+      failed_text
     )
 
     ## report_text ----

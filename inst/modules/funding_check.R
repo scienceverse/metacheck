@@ -8,6 +8,8 @@
 #'
 #' The funders an article declares, in a paper read from a publisher's XML or converted by bibr, count as a funding statement: each funder is listed with its DOI in the Crossref Funder Registry and its award numbers (`funders`; `summary_table$funder_n` and `award_n`).
 #'
+#' With `use_bibr = TRUE`, a paper without a funding declaration can also show funders from a record bibr matched to the paper. The paper and record must have the same valid DOI after normalization and the match score must be between 0.99 and 1 inclusive. These funders appear separately in `matched_funders` with the service and score. They have no effect on the funding counts or traffic light because the record can describe a different version.
+#'
 #' A notice about another article (a correction, an addendum, a retraction or an expression of concern, from the article type a publisher's XML declares) has no funding of its own: its light is "na", also when it contains funding text, since that text is about the article the notice concerns.
 #'
 #' A section whose heading names funding ("Funding", "Financial support", "Conflict of Interest and Funding") is a statement too, given with its heading: the words about funding are often only in the heading, above "None." or the name of a funder. Under a heading that also names another statement, the section counts only when its first paragraph names money or says that there is nothing to state. The funding statement a publisher's XML declares (`info$funding_statement`) is used when the search finds nothing. A list of author roles with "Funding acquisition" is not a funding statement.
@@ -29,9 +31,10 @@
 #'
 #' @param paper a paper object or paperlist object
 #' @param overinclusive use the looser search, which returns more text but is less likely to miss a statement
-#' @param use_bibr logical; when `TRUE`, treats bibr-classified notices
-#'   (`corrigendum`, `erratum`, `retraction`) as notices (opt-in pending
-#'   validation; default `FALSE`). The declared `info$funding_statement` is
+#' @param use_bibr When `TRUE`, shows matched funders for papers without a
+#'   declaration and treats bibr-classified notices (`corrigendum`, `erratum`,
+#'   `retraction`) as notices. Defaults to `FALSE` pending validation.
+#'   The declared `info$funding_statement` is
 #'   used whenever the text search finds nothing, with or without this option
 #'   (#719)
 #' @param llm whether this check may use the language model (TRUE or FALSE); the default copies the global setting `llm_use()`. This check calls no model itself, so the value has no effect yet
@@ -190,12 +193,27 @@ funding_check <- function(paper, overinclusive = FALSE, use_bibr = FALSE, llm = 
       paste(summary_table$paper_id[is_notice], collapse = ", ")))
   }
 
+  show_matches <- isTRUE(use_bibr) & !is_notice & !summary_table$funding_found
+  matched_funders <- .funding_matched(paper, show_matches)
+  if (nrow(matched_funders)) {
+    service <- matched_funders$service
+    service[is.na(service)] <- "Unknown"
+    service[service %in% "crossref"] <- "Crossref"
+    service[service %in% "openalex"] <- "OpenAlex"
+    shown <- data.frame(Paper = matched_funders$paper_id, Source = service,
+                        Funder = matched_funders$funder)
+    report <- c(report,
+      "These funders come from a matched record that may describe a different version of the paper. They do not count as a funding declaration in the checked document.",
+      scroll_table(shown, maxrows = 10, escape = TRUE))
+  }
+
   # return list ----
   list(
     table = table,
     # the funders the article declares: paper_id, funder, funder_doi (its DOI
     # in the Crossref Funder Registry) and award_ids
     funders = funders,
+    matched_funders = matched_funders,
     summary_table = summary_table,
     na_replace = list(funding_found = FALSE),
     traffic_light = tl,
