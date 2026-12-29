@@ -838,7 +838,7 @@ stat_effect_size <- function(paper, llm = llm_use()) {
       "d Coherence", "d Assumption", "d Coherence Note",
       "eta Coherence", "eta Assumption", "eta Coherence Note"
     )
-    detail_table <- scroll_table(report_table, maxrows = 5) |>
+    detail_table <- scroll_table(report_table, maxrows = 5, maxchars = 1000) |>
       collapse_section("All detected and assessed stats")
 
     if (!has_missing && !has_nomatch) {
@@ -869,7 +869,12 @@ stat_effect_size <- function(paper, llm = llm_use()) {
         report_text,
         coherence_text,
         f_coherence_text,
-        if (has_missing) scroll_table(table_missing$text),
+        # the test next to its sentence, so that a long sentence is cut around
+        # the test and not before it (#957)
+        if (has_missing) scroll_table(
+          data.frame("Reported Test" = table_missing$test_text,
+                     Sentence = table_missing$text, check.names = FALSE),
+          colwidths = c(.2, .8), maxchars = 1000),
         collapse_section(guidance),
         detail_table
       )

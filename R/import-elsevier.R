@@ -58,6 +58,57 @@
   xml2::xml_set_name(tgroup, "table")
 }
 
+#' Put Elsevier's boxes in the text, in the form of a JATS box
+#'
+#' A box stands among the floats, and `<float-anchor>` marks its place in the
+#' text; only figures and tables were read from there. The box goes after the
+#' paragraph with its first anchor, or at the end of the text when it has none.
+#' A figure or table inside a box joins the other floats.
+#'
+#' @param art the Elsevier article element (prefixes removed), changed in place
+#' @param body,floats its body and floats elements
+#' @noRd
+.els_boxes <- function(art, body, floats) {
+  if (inherits(body, "xml_missing")) return(invisible(art))
+  if (!inherits(floats, "xml_missing")) {
+    for (box in .xml_all(floats, "./textbox")) {
+      anchors <- .xml_all(body, ".//float-anchor")
+      at <- anchors[xml2::xml_attr(anchors, "refid") %in% xml2::xml_attr(box, "id")]
+      if (length(at)) {
+        para <- .xml_first(at[[1]], "ancestor::*[self::para or self::display][last()]")
+        xml2::xml_add_sibling(if (inherits(para, "xml_missing")) at[[1]] else para, box)
+      } else {
+        end <- .xml_first(body, "./sections")
+        if (inherits(end, "xml_missing")) next
+        xml2::xml_add_child(end, box)
+      }
+      xml2::xml_remove(box)
+    }
+    for (f in .xml_all(art, ".//textbox//figure | .//textbox//table[caption or label]")) {
+      xml2::xml_add_child(floats, f)
+      xml2::xml_remove(f)
+    }
+  }
+  for (box in .xml_all(art, ".//textbox")) {
+    # the caption is the box's title
+    cap <- .xml_first(box, "./caption")
+    if (!inherits(cap, "xml_missing")) {
+      title <- .tei_squish(xml2::xml_text(cap))
+      for (k in xml2::xml_children(cap)) xml2::xml_remove(k)
+      t <- xml2::xml_add_child(cap, "title")
+      xml2::xml_text(t) <- title
+    }
+    # its paragraphs and sections stand in it directly
+    repeat {
+      wrap <- .xml_first(box, "./textbox-body | ./sections")
+      if (inherits(wrap, "xml_missing")) break
+      for (k in xml2::xml_children(wrap)) xml2::xml_add_sibling(wrap, k, .where = "before")
+      xml2::xml_remove(wrap)
+    }
+  }
+  invisible(art)
+}
+
 #' Rename Elsevier's body elements to their JATS names, in place
 #'
 #' @param art the Elsevier article element (prefixes removed)
@@ -114,9 +165,10 @@
     stop("the Elsevier XML has no article text (originalText), only its metadata",
          call. = FALSE)
   }
-  head <- .xml_first(art, "./head")
+  # a short article (an editorial, a correction) has a simple-head and -tail
+  head <- .xml_first(art, "./head | ./simple-head | ./book-review-head")
   body <- .xml_first(art, "./body")
-  tail <- .xml_first(art, "./tail")
+  tail <- .xml_first(art, "./tail | ./simple-tail")
   floats <- .xml_first(art, "./floats")
   esc <- .tei_esc
   wrap <- .xml_wrap
@@ -259,12 +311,12 @@
     wrap("copyright-statement", .xml_text1(core, "./copyright")),
     if (!inherits(cr, "xml_missing") && !is.na(xml2::xml_attr(cr, "year"))) wrap("copyright-year", xml2::xml_attr(cr, "year")) else "",
     if (!inherits(cr, "xml_missing")) wrap("copyright-holder", .tei_squish(xml2::xml_text(cr))) else "")
-  editors <- vapply(.xml_all(head, "./miscellaneous"), \(m) {
+  header_notes <- vapply(.xml_all(head, "./miscellaneous"), \(m) {
     t <- .tei_squish(xml2::xml_text(m))
-    if (!grepl("^(handling|associate|action|guest)? ?editor", t, ignore.case = TRUE)) return("")
-    sprintf("<fn fn-type=\"edited-by\"><p>%s</p></fn>", esc(t))
+    if (!nzchar(t)) return("")
+    is_editor <- grepl("^(handling|associate|action|guest)? ?editor", t, ignore.case = TRUE)
+    sprintf("<fn fn-type=\"%s\"><p>%s</p></fn>", if (is_editor) "edited-by" else "other", esc(t))
   }, character(1))
-  editors <- editors[nzchar(editors)]
   funders <- vapply(.xml_all(xml, "//funding-list/funding"), \(f) {
     name <- .xml_text1(f, "./funding-agency")
     if (!nzchar(name)) name <- .xml_text1(f, "./funding-agency-matched-string")
@@ -293,6 +345,7 @@
   }, character(1))
 
   # the article's own elements, renamed to JATS ----
+  .els_boxes(art, body, floats)
   .els_rename(art, kind)
   for (a in main) {
     xml2::xml_remove(.xml_all(a, "./title")) # "Abstract"
@@ -302,8 +355,23 @@
     paste0("<abstract>", paste(vapply(xml2::xml_children(main[[1]]), as.character, character(1)), collapse = ""), "</abstract>")
   } else ""
 
+  # the notes about the authors and the article: footnotes to the title,
+  # correspondence, footnotes to the authors ----
+  # (a correspondence may repeat its text as a tagged address: only the text)
+  corresp <- vapply(.xml_all(head, "./author-group/correspondence"), \(n) {
+    sprintf("<corresp>%s%s</corresp>", wrap("label", .xml_text1(n, "./label")),
+            esc(.xml_text1(n, "./text")))
+  }, character(1))
+  for (n in .xml_all(head, "./article-footnote")) xml2::xml_set_name(n, "fn")
+  author_fns <- vapply(.xml_all(head, "./fn | ./author-group/fn"), as.character, character(1))
+  author_notes <- paste(c(corresp, author_fns, header_notes), collapse = "")
+
   # statements and back matter
   back <- character(0)
+  for (b in .xml_all(tail, "./biography")) {
+    xml2::xml_set_name(b, "bio")
+    back <- c(back, as.character(b))
+  }
   stmt <- function(nodes, type) {
     vapply(nodes, \(n) {
       xml2::xml_set_name(n, "sec")
@@ -374,7 +442,7 @@
     if (nzchar(pmid)) sprintf("<article-id pub-id-type=\"pmid\">%s</article-id>", esc(pmid)) else "",
     "<title-group><article-title>", title, "</article-title></title-group>",
     "<contrib-group>", paste(contribs, collapse = ""), "</contrib-group>", paste(affs, collapse = ""),
-    if (length(editors)) paste0("<author-notes>", paste(editors, collapse = ""), "</author-notes>") else "",
+    if (nzchar(author_notes)) paste0("<author-notes>", author_notes, "</author-notes>") else "",
     pub_date_xml, wrap("volume", ct("volume")), wrap("issue", ct("issueIdentifier")),
     wrap("fpage", ct("startingPage")), wrap("lpage", ct("endingPage")),
     history,

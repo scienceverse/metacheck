@@ -80,6 +80,32 @@ test_that(".key_remove() replaces each key in a result, in tables and names too"
   expect_identical(.key_remove(plain), plain)
 })
 
+test_that(".key_remove() replaces every copy of a key it found, also where the rule alone misses it", {
+  # a token like a Zenodo draft's (a JWT), made at random; its rule finds it
+  # only before a space, a quote, ";" or the end of a text, not before "]",
+  # ")" or "<", as in a Markdown link or an HTML link's visible text (44nea_v1)
+  withr::local_seed(4)
+  b64 <- function(s) gsub("=+$", "", chartr("+/", "-_", jsonlite::base64_enc(charToRaw(s))))
+  tok <- paste(b64('{"alg":"HS512","typ":"JWT"}'), b64('{"id":"4499a7f3-85ab","data":{},"random":"abc"}'),
+               paste(sample(c(letters, LETTERS, 0:9, "-", "_"), 86, TRUE), collapse = ""), sep = ".")
+  u <- paste0("https://zenodo.org/records/1?preview=1&token=", tok)
+  md <- paste0("[", sub("https://", "", u), "](", u, ")")
+  html <- paste0("<a href='", u, "'>", sub("https://", "", u), "</a>")
+  # the rule alone misses the Markdown link
+  expect_equal(nrow(.key_find(md)), 0)
+  out <- .key_remove(list(table = data.frame(repo_url = u), report = c(md, html)))
+  expect_false(grepl(tok, paste(unlist(out), collapse = " "), fixed = TRUE))
+  expect_equal(out$table$repo_url, "https://zenodo.org/records/1?preview=1&token=[key removed]")
+  expect_equal(out$report[[1]], "[zenodo.org/records/1?preview=1&token=[key removed]](https://zenodo.org/records/1?preview=1&token=[key removed])")
+  expect_equal(out$report[[2]], "<a href='https://zenodo.org/records/1?preview=1&token=[key removed]'>zenodo.org/records/1?preview=1&token=[key removed]</a>")
+  # one in the table, one in the link's address, three found as copies
+  expect_equal(attr(out, "keys_removed"), 5L)
+  # a key inside a longer key found too is not split
+  k <- fake_keys(5)[["github-pat"]]
+  out <- .key_remove(list(a = paste("token", k), b = paste0("(", k, ")")))
+  expect_equal(out$b, "([key removed])")
+})
+
 test_that(".key_remove() takes time in step with the size of a result (#685)", {
   k <- fake_keys(1)
   # 100,000 small texts, as in a parsed statistics output, one keyword without
@@ -262,4 +288,12 @@ test_that(".tolower_long() gives tolower()'s result, long texts a line at a time
   x <- c(long, paste0(long, "\n\n"), "\n", "", NA, "ABC", one_line, paste0("A\n", one_line, "\nB"))
   expect_identical(.tolower_long(x, max_chars = 1000L), tolower(x))
   expect_identical(.tolower_long(character(0)), character(0))
+  # stringi makes two characters of a dotted capital I; each character stays
+  # one, so a key after many of them is still found, at its place (with
+  # stringi's lowering alone, the stretch searched around the keyword missed it)
+  expect_equal(nchar(.tolower_long("\u0130STANBUL")), 8)
+  k <- fake_keys(6)[["github-pat"]]
+  s <- paste0(strrep("\u0130", 12000), " data, token = ", k, strrep(" x", 6000))
+  f <- .key_find(s)
+  expect_equal(substr(s, f$start, f$end), k)
 })

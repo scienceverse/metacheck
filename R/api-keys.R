@@ -239,10 +239,12 @@
 }
 
 # One request to `url` with `headers`: TRUE for 200, FALSE for 401/403, NA
-# for anything else (no connection, the service down).
+# for anything else (no connection, the service down). No User-Agent of our
+# own (httr2's is sent): the OSF refuses one that contains "metacheck" (see
+# .osf_headers()), and GitHub, GitLab, OpenAlex and Dataverse accept httr2's.
 .key_check_request <- function(url, headers) {
   resp <- httr2::request(url) |>
-    httr2::req_headers(!!!headers, `User-Agent` = "metacheck") |>
+    httr2::req_headers(!!!headers) |>
     httr2::req_timeout(15) |>
     httr2::req_error(is_error = \(r) FALSE) |>
     httr2::req_perform()

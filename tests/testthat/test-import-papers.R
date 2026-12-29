@@ -144,6 +144,129 @@ test_that("papers_load errors for an unknown corpus name", {
   )
 }, "mock")
 
+# a repository with a corpus in both versions (joc), one with only a version
+# from the PDFs (jdm) and one with only a version from XML (hssc); every
+# download gives a paperlist of which the title is the name of the file
+local_versions <- function(env = parent.frame()) {
+  tmp <- withr::local_tempdir(.local_envir = env)
+  names <- c("joc.rds", "joc_xml.rds", "joc_xml_publisher.rds", "jdm.rds", "hssc_xml.rds")
+  assets <- data.frame(name = names, tag = "x-2026-01-01", size = 1e6,
+                       download_url = paste0("https://example.org/", names),
+                       api_url = NA_character_)
+  seen <- new.env()
+  seen$listed <- 0
+  testthat::local_mocked_bindings(
+    .papers_cache_dir = function() tmp,
+    .papers_release_assets = function(repo) { seen$listed <- seen$listed + 1; assets },
+    .package = "metacheck", .env = env)
+  testthat::local_mocked_bindings(
+    req_perform = function(req, path = NULL, ...) {
+      saveRDS(list(info = list(title = sub("\\.rds$", "", basename(req$url)))), path)
+      httr2::response(200, url = req$url)
+    }, .package = "httr2", .env = env)
+  seen$dir <- tmp
+  seen
+}
+loaded <- function(...) suppressMessages(papers_load(...))$info$title
+
+test_that("papers_load gives the XML version when there is one", {
+  local_versions()
+
+  expect_equal(loaded("joc"), "joc_xml")
+  expect_equal(loaded("hssc"), "hssc_xml")
+  expect_equal(loaded("jdm"), "jdm")
+
+  # the version from the PDFs, and versions asked for by their full name
+  expect_equal(loaded("joc", version = "grobid"), "joc")
+  expect_equal(loaded("joc_xml"), "joc_xml")
+  expect_equal(loaded("joc_xml_publisher"), "joc_xml_publisher")
+
+  expect_error(loaded("hssc", version = "grobid"), "no version from PDFs")
+  expect_error(loaded("joc_xml", version = "grobid"), "the name of the corpus, 'joc'")
+  expect_error(loaded("nope"), "not found in releases")
+  expect_error(loaded("joc", version = "pdf"), "should be one of")
+})
+
+test_that("papers_load says which version it loaded", {
+  local_versions()
+  said <- function(...) paste(capture_messages(papers_load(...)), collapse = "")
+
+  expect_match(said("joc"), "Loaded joc_xml: 1 papers, read from the publisher's XML.", fixed = TRUE)
+  expect_match(said("joc"), 'papers_load("joc", version = "grobid")', fixed = TRUE)
+  # nothing to point to: no version from the PDFs, or a version chosen by name
+  for (name in c("hssc", "joc_xml", "jdm")) {
+    expect_no_match(said(name), "version = \"grobid\"", fixed = TRUE)
+  }
+  expect_no_match(said("jdm"), "XML", fixed = TRUE)
+})
+
+test_that("papers_load does not give a cached version from PDFs as the XML version", {
+  seen <- local_versions()
+
+  expect_equal(loaded("joc", version = "grobid", cache = TRUE), "joc")
+  expect_equal(list.files(seen$dir), "joc.rds")
+
+  # joc.rds is cached, but there is an XML version
+  expect_equal(loaded("joc", cache = TRUE), "joc_xml")
+  expect_setequal(list.files(seen$dir), c("joc.rds", "joc_xml.rds"))
+
+  # both are cached now: neither needs the list of releases
+  seen$listed <- 0
+  expect_equal(loaded("joc", cache = TRUE), "joc_xml")
+  expect_equal(loaded("joc_xml", cache = TRUE), "joc_xml")
+  expect_equal(loaded("joc", version = "grobid", cache = TRUE), "joc")
+  expect_equal(seen$listed, 0)
+  loaded("joc", cache = TRUE, overwrite = TRUE)
+  expect_equal(seen$listed, 1)
+})
+
+test_that("papers_load uses a cached corpus when there is no XML version or no internet", {
+  seen <- local_versions()
+  saveRDS(list(info = list(title = "cached jdm")), file.path(seen$dir, "jdm.rds"))
+  saveRDS(list(info = list(title = "cached joc")), file.path(seen$dir, "joc.rds"))
+  saveRDS(list(info = list(title = "cached old")), file.path(seen$dir, "old.rds"))
+
+  expect_equal(loaded("jdm", cache = TRUE), "cached jdm")
+  expect_equal(loaded("old", cache = TRUE), "cached old")
+
+  local_mocked_bindings(.papers_release_assets = function(repo) stop("Could not reach GitHub API"),
+                        .package = "metacheck")
+  expect_message(joc <- papers_load("joc", cache = TRUE), "Could not look for an XML version")
+  expect_equal(joc$info$title, "cached joc")
+  expect_error(loaded("joc"), "Could not reach GitHub API")
+})
+
+test_that(".papers_release_assets reads every page and leaves out drafts", {
+  rel <- function(i, draft = FALSE) {
+    name <- paste0("c", i, ".rds")
+    list(tag_name = paste0("c", i, "-2026-01-01"), draft = draft,
+         published_at = if (!draft) "2026-01-01T00:00:00Z",
+         assets = list(list(name = name, size = 1, browser_download_url = name)))
+  }
+  pages <- list(lapply(1:100, rel), c(lapply(101:103, rel), list(rel(104, draft = TRUE))))
+  asked <- character(0)
+  local_mocked_bindings(req_perform = function(req, ...) {
+    asked <<- c(asked, req$url)
+    httr2::response_json(body = pages[[length(asked)]])
+  }, .package = "httr2")
+
+  assets <- .papers_release_assets("scienceverse/papers")
+  expect_setequal(assets$name, paste0("c", 1:103, ".rds"))
+  expect_match(asked, "per_page=100")
+  expect_equal(sub(".*[&?]page=", "", asked), c("1", "2"))
+})
+
+test_that("papers_remove deletes every version of a corpus, or the one named", {
+  seen <- local_versions()
+  files <- c("joc.rds", "joc_xml.rds", "joc_xml_publisher.rds", "jdm.rds")
+  file.create(file.path(seen$dir, files))
+
+  expect_message(papers_remove("joc_xml_publisher"), "joc_xml_publisher")
+  expect_setequal(list.files(seen$dir), c("joc.rds", "joc_xml.rds", "jdm.rds"))
+  expect_message(papers_remove("joc"), "joc_xml, joc")
+  expect_equal(list.files(seen$dir), "jdm.rds")
+})
+
 test_that("papers_remove", {
   tmp <- withr::local_tempdir()
   testthat::local_mocked_bindings(.papers_cache_dir = function() tmp, .package = "metacheck")

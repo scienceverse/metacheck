@@ -550,13 +550,47 @@ path_sanitize <- function(path, replacement = "_",
   sprintf("; install it from GitHub with remotes::install_github(\"%s\")", x)
 }
 
-# A long text in small letters. tolower() takes a time that grows with the
-# square of the length of one text (R 4.6, on Linux and on Windows: 8 MB 17 to
-# 41 seconds, 33 MB 452 seconds on Linux), and the code of a whole deposit
-# joined into one text can be tens of MB (42 MB in psyarxiv 6ea4e_v1, for which
-# tolower() took 206 seconds); stringi takes a time in proportion to the length
-# (0.3 seconds there). For short texts and for vectors of lines tolower() is fine.
-.tolower_long <- function(x) stringi::stri_trans_tolower(x)
+# Texts in small letters, each character staying one character, as
+# tolower() gives them. tolower() takes a time that grows with the square of
+# the length of one text with any letter outside ASCII (R 4.6, on Linux and on
+# Windows: 8 MB 17 to 41 seconds, 33 MB 452 seconds on Linux), and the texts
+# lowered here include the code of a whole deposit joined into one text (42 MB
+# in psyarxiv 6ea4e_v1, for which tolower() took 206 seconds), file contents
+# and a file tree of 369,548 lines searched for keys (#702). stringi takes a
+# time in proportion to the length (0.2 seconds for 44 MB), but it can make two
+# characters of one ("\u0130" becomes "i" and a combining dot), and the key
+# search (.key_find()) chooses the stretch of the text to search by places in
+# the lowered text: after more than 5,000 such letters it searched the wrong
+# stretch and missed a key. A text that stringi changes in length is lowered by tolower()
+# instead, a line at a time, and a line over `max_chars` in pieces of that
+# many characters (44 MB in 1.4 seconds). Two functions of this name, one in
+# keys.R and one here, replaced each other until 2026-12-24.
+.tolower_long <- function(texts, max_chars = 10000L) {
+  low <- stringi::stri_trans_tolower(texts)
+  # (a text that is not valid UTF-8 has no number of characters: stringi's
+  # result is kept)
+  n_low <- nchar(low, allowNA = TRUE)
+  n_text <- suppressWarnings(nchar(texts, allowNA = TRUE))
+  for (i in which(!is.na(n_low) & !is.na(n_text) & n_low != n_text)) {
+    low[[i]] <- .tolower_lines(texts[[i]], max_chars)
+  }
+  low
+}
+
+# tolower() of one text, a line at a time (see .tolower_long())
+.tolower_lines <- function(s, max_chars = 10000L) {
+  lines <- strsplit(s, "\n", fixed = TRUE)[[1]]
+  big <- nchar(lines, type = "bytes") > max_chars
+  lines[!big] <- tolower(lines[!big])
+  for (j in which(big)) {
+    n <- nchar(lines[[j]])
+    at <- seq(1L, n, by = max_chars)
+    lines[[j]] <- paste(tolower(substring(lines[[j]], at, pmin(at + max_chars - 1L, n))),
+                        collapse = "")
+  }
+  # strsplit() drops the empty text after a last "\n"
+  paste0(paste(lines, collapse = "\n"), if (endsWith(s, "\n")) "\n" else "")
+}
 
 # A text made safe to paste into a regular expression: a backslash is put
 # before every character that has a meaning there, so the text matches only

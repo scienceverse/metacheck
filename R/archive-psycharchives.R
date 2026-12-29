@@ -385,12 +385,13 @@ psycharchives_info <- function(pa_url, id_col = 1, pb = NULL, cache = FALSE) {
   # DSpace 5 numbers items (`id`) instead of giving them a uuid -- e.g.
   # datastorre.stir.ac.uk, verified 2026-10-13 -- so either is accepted;
   # requiring a uuid made every DSpace 5 item "unfound".
-  item <- .psycharchives_rest(paste0("/handle/", handle, "?expand=metadata,bitstreams"),
-                              host = host)
+  answer <- .json_answer(paste0("https://", host, "/rest/handle/", handle,
+                                "?expand=metadata,bitstreams"))
+  item <- answer$json
   item_id <- item$uuid %||% item$id
   if (is.null(item) || is.null(item_id)) {
-    warning(pa_url, " could not be found", call. = FALSE)
-    obj$error <- "unfound"
+    obj$error <- if (is.na(answer$error)) "unfound" else answer$error
+    .unread_warning(pa_url, obj$error)
     return(obj)
   }
 

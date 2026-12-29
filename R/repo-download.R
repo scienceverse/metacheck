@@ -398,8 +398,8 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # Which files of a dataset the size limits leave out (MB), for the
 # *_file_download() functions: over `max_file_size` each, then the largest
 # until the rest fits `max_download_size`. What is kept is the smallest files
-# that fit, the same files download_repo_files() keeps (#699). A file of
-# unknown size is not left out. `exempt` (zips read member by member) are
+# that fit, whatever their kind (download_repo_files() chooses code first,
+# .repo_budget()). A file of unknown size is not left out. `exempt` (zips read member by member) are
 # never left out. Returns a logical vector; the files stay in the caller's
 # table with downloaded = FALSE, as documented -- they were removed from it
 # (U36). Each omission is reported on `pb`, as before.
@@ -476,6 +476,17 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
     if (get == "json" && httr2::resp_status(resp) != 200) return(NULL)
     httr2::resp_body_json(resp, check_type = check_type)
   }, error = \(e) NULL)
+}
+
+# One JSON record: `json`, the parsed body of a 200 answer (else NULL), and
+# `error`, NA or why there is none (see .unread_reason()).
+.json_answer <- function(url) {
+  resp <- .json_get(url, get = "response")
+  if (is.null(resp) || httr2::resp_status(resp) != 200) {
+    return(list(json = NULL, error = .unread_reason(resp)))
+  }
+  json <- tryCatch(httr2::resp_body_json(resp), error = \(e) NULL)
+  list(json = json, error = if (is.null(json)) "parse_error" else NA_character_)
 }
 
 # TRUE when one or more of `hosts` can be found on the web (see online()).
@@ -842,7 +853,15 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
     }
   } else if (.url_host_is(url, "zenodo.org")) {
     sandbox <- .url_host_is(url, "sandbox.zenodo.org")
-    pat <- tryCatch(zenodo_pat(sandbox = sandbox), error = \(e) "")
+    # A file of a draft shared for review (.../api/records/<id>/draft/files/)
+    # opens with the draft's token, kept when its link was read (see
+    # .zenodo_draft_tokens), and with that alone: with the user's own token
+    # as well, Zenodo answers 403 (checked 2026-12-24)
+    draft_id <- regmatches(url, regexec("zenodo\\.org/api/records/([0-9]+)/draft/", url))[[1]]
+    draft_token <- if (length(draft_id) >= 2) .zenodo_draft_tokens[[draft_id[[2]]]]
+    if (!is.null(draft_token) && !grepl("[?&]token=", url)) req <- httr2::req_url_query(req, token = draft_token)
+    draft <- !is.null(draft_token) || grepl("[?&]token=", url)
+    pat <- if (draft) "" else tryCatch(zenodo_pat(sandbox = sandbox), error = \(e) "")
     if (nzchar(pat %||% "")) {
       # Zenodo serves a file itself (HTTP 200, no redirect; checked
       # 2026-10-19), so the token reaches it without unrestricted_auth, which
@@ -1758,8 +1777,8 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # names one gets it from reproducibility_check() before the run. From a host that
 # download_repo_files() fetches as one archive of the whole repository (GitHub,
 # GitLab, Dryad), every file is kept: its bytes arrive anyway (#568). renv's own
-# library is left out, as in code_check. The size limits of download_repo_files()
-# still apply.
+# library and folders of installed software such as node_modules are left out,
+# as in code_check (#920). The size limits of download_repo_files() still apply.
 .run_download_want <- function(files) {
   if (is.null(files) || !nrow(files)) return(logical(0))
   media <- grepl(.media_file_re, files$file_name %||% "", ignore.case = TRUE)
@@ -1779,7 +1798,8 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
     repo %in% dryad |
     grepl("^https?://raw\\.githubusercontent\\.com/", files$file_url %||% "",
           ignore.case = TRUE)
-  (!media | whole_archive) & !.in_renv_folder(files)
+  (!media | whole_archive) & !.in_renv_folder(files) &
+    !.in_installed_software_rows(files)
 }
 
 # The files of a listing that count for a repository's download budget: the
@@ -1790,25 +1810,40 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # readmes, .txt and .iqdat, archives that can be opened) and, when the code
 # will run, what the run needs. Without the language-model step of
 # data_check: a file it later calls data is downloaded from what is left of
-# the budget after these. renv's own folder is left out, as in code_check.
+# the budget after these. renv's own folder is left out, as in code_check, and
+# so are folders of installed software such as node_modules: in one repository
+# of 24,021 files (#920), 19,426 were in such a folder.
+#
+# The files that count are in three groups, in the order in which .repo_budget()
+# chooses them: 1 for code in a language code_check knows (code_lang()),
+# readmes and codebooks, 2 for tables of data, the output files code_check
+# recovers code from and other code, 3 for the rest; 0 is a file that does not
+# count. When only the size decided, thousands of small files used up the
+# budget first, and 33 of the 60 notebooks of that repository were left out
+# (#920). Output files are not in group 1, unlike in
+# .download_priority(): one deposit held 1.9 GB of them, which left room for
+# 28 of its 305 tables. Nor is code that no check reads: the JavaScript of that
+# repository is 270 MB, and in group 1 it left room for 1,604 of the 3,524
+# tables instead of 3,119.
 # Kept for the session per listing: download_repo_files() asks for it in each
 # call, code_check makes about ten, and sorting repo_from_hell's 10,158
 # entries takes 5 seconds.
-.budget_counted_memo <- new.env(parent = emptyenv())
-.budget_counted <- function(listing) {
-  if (is.null(listing) || !nrow(listing)) return(logical(0))
+.budget_group_memo <- new.env(parent = emptyenv())
+.budget_group <- function(listing) {
+  if (is.null(listing) || !nrow(listing)) return(integer(0))
   name <- as.character(listing$file_name %||% basename(listing$file_path))
   path <- as.character(listing$file_path %||% name)
   similar <- as.character(listing$similar_to %||% rep(NA_character_, nrow(listing)))
   key <- digest::digest(list(name, path, as.character(listing$repo_url),
                              as.character(listing$file_url), .download_for_run(), similar),
                         algo = "sha1")
-  if (!is.null(.budget_counted_memo[[key]])) return(.budget_counted_memo[[key]])
+  if (!is.null(.budget_group_memo[[key]])) return(.budget_group_memo[[key]])
   type <- data_classify_files(name, path, group = listing$repo_url)
   ext <- tolower(tools::file_ext(name))
-  counted <- type %in% c("code", "output") | !is.na(code_lang(name)) |
-    (type %in% "data" & data_format(ext) %in% "tabular") |
-    (type %in% "documentation" & .data_doc_role(name) %in% c("codebook", "readme")) |
+  first <- (!is.na(code_lang(name)) & !type %in% "output") |
+    (type %in% "documentation" & .data_doc_role(name) %in% c("codebook", "readme"))
+  second <- type %in% c("code", "output") | (type %in% "data" & data_format(ext) %in% "tabular")
+  counted <- first | second |
     grepl("[.](txt|iqdat|html?)$", name, ignore.case = TRUE) |
     .is_readable_archive(name)
   # A file taken to be like a sampled one (`similar_to`, #864) is not
@@ -1819,10 +1854,12 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   # disagrees, comes from what is left.
   counted <- counted & is.na(similar)
   if (.download_for_run()) counted <- counted | .run_download_want(listing)
-  counted <- unname(counted & !.in_renv_folder(listing))
-  .budget_counted_memo[[key]] <- counted
-  counted
+  counted <- counted & !.in_renv_folder(listing) & !.in_installed_software_rows(listing)
+  group <- unname(ifelse(!counted, 0L, ifelse(first, 1L, ifelse(second, 2L, 3L))))
+  .budget_group_memo[[key]] <- group
+  group
 }
+.budget_counted <- function(listing) .budget_group(listing) > 0L
 
 # The bytes a repository's download folder holds (`dir`, from
 # .repo_cache_subdir()): every file, hidden ones included. Files unpacked from
@@ -1888,9 +1925,10 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # The download budget of one repository (#699): from its full listing
 # (`listing`, repo_check()'s table), the files of the kinds the checks
 # download (.budget_counted()), with a known size and none over
-# `max_file_size`, are chosen smallest first until `max_download_size` is
-# reached. Returns an environment, changed in place as files are taken
-# (.budget_take()): `pick` (the keys of the chosen files, .budget_row_key()),
+# `max_file_size`, are chosen until `max_download_size` is reached: code,
+# readmes and codebooks first, then tables, then the rest (.budget_group(),
+# #920), smallest first within each group. Returns an environment, changed in
+# place as files are taken (.budget_take()): `pick` (the keys of the chosen files, .budget_row_key()),
 # `reserve` (the bytes of the chosen files not yet on disk), `disk` (the bytes
 # the repository's folder holds, .repo_disk_bytes(), plus what was taken
 # since) and `cap` (the budget in bytes). A file of the choice may be
@@ -1914,12 +1952,13 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   url_col <- L$file_url %||% rep(NA_character_, n)
   has_target <- (!is.na(url_col) & nzchar(url_col)) | is_mem
   restricted <- (L$file_restricted %||% rep(FALSE, n)) %in% TRUE
+  group <- .budget_group(L)
   ok <- has_target & !restricted & !is.na(size) & size <= max_file_size * mb &
-    .budget_counted(L)
+    group > 0L
   pick <- logical(n)
   used <- 0
   keys <- .budget_row_key(L)
-  for (j in which(ok)[order(size[ok], keys[ok])]) {
+  for (j in which(ok)[order(group[ok], size[ok], keys[ok])]) {
     if (used + size[j] <= st$cap) {
       pick[j] <- TRUE
       used <- used + size[j]
@@ -1998,9 +2037,13 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 #' is a budget per repository, for everything its download folder holds. From
 #' the repository's full listing (`repo_listing`, else the rows of `files`),
 #' the files of the kinds the checks download (code, tabular data, codebooks
-#' and readmes, text files, archives) are chosen smallest first, none over
-#' `max_file_size`, until the budget is reached. The same listing and limits
-#' give the same choice in every call, whichever check calls and in whatever
+#' and readmes, text files, archives) are chosen, none over `max_file_size`,
+#' until the budget is reached: first the code that the checks read, readmes and
+#' codebooks, then tabular data, the output files of programs such as SPSS and
+#' Stata and other code (such as JavaScript), then the rest, and the smallest
+#' first within each of these groups. Files in folders of installed software,
+#' such as `node_modules`, are not chosen. The same listing and limits give
+#' the same choice in every call, whichever check calls and in whatever
 #' order, so code files cannot be crowded out by data files fetched earlier.
 #' A requested file outside that choice (another kind, or one of unknown size)
 #' is downloaded only from what is left of the budget after the whole choice.
@@ -2248,7 +2291,8 @@ download_repo_files <- function(files,
   # Now each repository's files are chosen once, from its full listing
   # (repo_listing, else `files`): the kinds the checks download
   # (.budget_counted()), with a known size and none over max_file_size,
-  # smallest first, until the budget is reached. Every call makes the same
+  # code first, then tables, then the rest (.budget_group(), #920), smallest
+  # first in each, until the budget is reached. Every call makes the same
   # choice, so the order of the checks does not matter. A file of the choice
   # is downloaded as long as the folder stays within the budget; any other
   # file (another kind, a file the listing does not hold, a file of unknown
@@ -2419,7 +2463,7 @@ download_repo_files <- function(files,
       if (n_omitted > 0 && is.finite(cap_bytes)) {
         msg <- sprintf(
           paste0("Repository %s exceeds the %s MB per-repository budget: ",
-                 "fetched the smallest archive members up to the cap, %d member%s ",
+                 "fetched archive members up to the cap (code first, then tables, then the rest), %d member%s ",
                  "omitted. Raise `max_download_size` to include more."),
           repo, .cap_num(max_download_size), n_omitted, plural(n_omitted))
         .cap_report(msg)
@@ -2586,8 +2630,9 @@ download_repo_files <- function(files,
   # the rest of the repo still downloads. max_download_size is a REPO BUDGET on
   # everything the repository's folder holds, NOT on a single run's increment
   # (see budget_of() above, #699). A repo whose chosen files fit the budget
-  # downloads them all; a larger one downloads its smallest files up to the
-  # cap (partial fill), the same set every run and every call.
+  # downloads them all; a larger one downloads files up to the cap (partial
+  # fill; see .repo_budget() for the order), the same set every run and every
+  # call.
   for (repo in unique(files$repo_url[has_url])) {
     idx <- which(files$repo_url == repo & has_url)
     if (length(idx) == 0) next
@@ -2690,7 +2735,7 @@ download_repo_files <- function(files,
     if (length(omitted) > 0 && is.finite(cap_bytes)) {
       msg <- sprintf(
         paste0("Repository %s exceeds the %s MB per-repository budget: ",
-               "downloaded the smallest files up to the cap, %d file%s omitted. ",
+               "downloaded files up to the cap (code first, then tables, then the rest), %d file%s omitted. ",
                "Raise `max_download_size` to include more."),
         repo, .cap_num(repo_total_cap),
         length(omitted), plural(length(omitted)))

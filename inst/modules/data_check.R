@@ -138,8 +138,9 @@
 #'   still downloaded. Set `Inf` for no cap.
 #' @param max_download_size largest total download per repository, in MB
 #'   (default 500), used as a budget: files already in the cache count first,
-#'   then the smallest missing files are added until the next one would not
-#'   fit. A file whose size cannot be found out is downloaded only up to
+#'   then missing files are added while they fit: code, readmes and codebooks
+#'   first, then tabular data, then the rest, the smallest first within each.
+#'   A file whose size cannot be found out is downloaded only up to
 #'   `max_file_size` or what is left of the budget, whichever is smaller, and
 #'   left out if it is larger. Skipped
 #'   files are named in the summary text, with the size to lift the limit. Set
@@ -581,7 +582,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # (tabular data + codebook/readme); with download = "all" fetch every file, for
   # building a complete data archive. The size caps skip files one by one (over
   # max_file_size, or of unknown size), and fill max_download_size as a
-  # budget with the smallest files first (see download_repo_files()).
+  # budget, code first (see download_repo_files()).
   # (the repositories refused above for their number of files first)
   gated_repos <- if (nrow(count_refused)) count_refused[c("repo_url", "message")]
   oversize_files <- NULL
@@ -1244,6 +1245,9 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
         if (rds_ws || f_ext %in% c("rdata", "rda") ||
             (f_ext == "rds" && !is.null(robj) && !length(robj$missing)))
           workspace_files <<- c(workspace_files, f$source_file)
+        # a long text on one line is set aside as no table (#908)
+        if (.is_one_line_text(f$file_location))
+          non_tabular_files[[f$source_file]] <<- "one long text on a single line, not a table"
         return(NULL)
       }
 

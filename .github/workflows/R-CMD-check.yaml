@@ -23,10 +23,13 @@
 # dev requires are this Linux one and the job that decides whether the
 # package changed.
 # The tests are not part of the build (.Rbuildignore), so this checks
-# the package and runs its examples, including the \donttest ones; the tests
-# run in full-tests.yaml.
+# the package and runs its examples; the tests run in full-tests.yaml. The
+# examples in \donttest{} are not run (since 28 December 2026): they ask about
+# 40 web services for information and download files from the OSF, ResearchBox,
+# Zenodo and others, which is too much for every commit of a pull request, and
+# a service that refuses or does not answer held up the check.
 # A change to only the website or text files (.github/scripts/code-changed.sh)
-# skips the package checks; the web address check always runs. A new commit on
+# skips the steps of the package checks; the web address check always runs. A new commit on
 # the same pull request or branch stops the runs for the previous one.
 on:
   push:
@@ -86,8 +89,11 @@ jobs:
           echo "matrix={\"config\":$(jq -c . <<< "$m")}" >> "$GITHUB_OUTPUT"
 
   R-CMD-check:
+    # The job always starts, and its steps are skipped when nothing changed that
+    # can affect the package. A job that is skipped itself does not report under
+    # the name dev requires ("ubuntu-latest (R release)"), so a pull request with
+    # only website or text files could not be merged.
     needs: [changes, systems]
-    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.config.os }}
 
     name: ${{ matrix.config.os }} (R ${{ matrix.config.r }})${{ matrix.config.name }}
@@ -98,42 +104,51 @@ jobs:
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      # RSQLite sometimes arrives as source code instead of ready-made, and pak
+      # then stopped because cpp11, needed to build it, was not in its plan
+      PKG_INCLUDE_LINKINGTO: 'TRUE'
       R_KEEP_PKG_SOURCE: yes
       # R CMD check then offers the package only what it requires
       _R_CHECK_DEPENDS_ONLY_: ${{ matrix.config.depends-only && 'true' || 'false' }}
+      # --as-cran would otherwise run the examples in \donttest{} (see above)
+      _R_CHECK_DONTTEST_EXAMPLES_: 'false'
 
     steps:
       - uses: actions/checkout@v4
+        if: needs.changes.outputs.code != 'false'
 
       - uses: r-lib/actions/setup-pandoc@v2
+        if: needs.changes.outputs.code != 'false'
 
       - uses: r-lib/actions/setup-r@v2
+        if: needs.changes.outputs.code != 'false'
         with:
           r-version: ${{ matrix.config.r }}
           http-user-agent: ${{ matrix.config.http-user-agent }}
           use-public-rspm: true
 
       - uses: r-lib/actions/setup-tinytex@v2
-        if: matrix.config.manual
+        if: needs.changes.outputs.code != 'false' && matrix.config.manual
 
       # R checks the help pages' HTML with HTML Tidy, as CRAN does; without it
       # the check gives a note that it skipped this
       - name: Install HTML Tidy
-        if: matrix.config.manual
+        if: needs.changes.outputs.code != 'false' && matrix.config.manual
         run: sudo apt-get update && sudo apt-get install -y tidy
         shell: bash
 
       - uses: r-lib/actions/setup-r-dependencies@v2
+        if: needs.changes.outputs.code != 'false'
         with:
           extra-packages: any::rcmdcheck
           needs: check
 
       - uses: r-lib/actions/check-r-package@v2
+        if: needs.changes.outputs.code != 'false'
         with:
           upload-snapshots: true
           build_args: ${{ matrix.config.manual && '"--compact-vignettes=gs+qpdf"' || 'c("--no-manual", "--compact-vignettes=gs+qpdf")' }}
-          # without --as-cran, the examples in \donttest{} run only when asked
-          args: ${{ matrix.config.manual && '"--as-cran"' || (matrix.config.light && 'c("--no-manual", "--run-donttest")' || 'c("--no-manual", "--as-cran")') }}
+          args: ${{ matrix.config.manual && '"--as-cran"' || (matrix.config.light && '"--no-manual"' || 'c("--no-manual", "--as-cran")') }}
           error-on: ${{ matrix.config.light && '"error"' || '"note"' }}
 
   url-check:
@@ -141,6 +156,9 @@ jobs:
     name: Web addresses in the documentation
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      # RSQLite sometimes arrives as source code instead of ready-made, and pak
+      # then stopped because cpp11, needed to build it, was not in its plan
+      PKG_INCLUDE_LINKINGTO: 'TRUE'
     steps:
       - uses: actions/checkout@v4
 

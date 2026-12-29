@@ -16,7 +16,9 @@ character string of short repo name
 Get Short GitHub Repo Name
 }
 \examples{
+\dontrun{
 github_repo("scienceverse/metacheck")
 github_repo("https://github.com/scienceverse/metacheck/")
 github_repo("https://github.com/scienceverse/metacheck.git")
+}
 }

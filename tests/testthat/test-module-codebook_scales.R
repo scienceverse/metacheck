@@ -136,7 +136,9 @@ test_that("the instrument and task lists are read without metacheck attached (#8
   # loads metacheck without attaching it: from the source when the tests run
   # on it, else the installed package (as in R CMD check).
   root <- normalizePath(test_path("..", ".."), mustWork = FALSE)
-  src <- if (file.exists(file.path(root, "DESCRIPTION"))) root else ""
+  # An installed package also has a DESCRIPTION and a folder R, and covr runs the
+  # tests from inside it: only the source has the .R files
+  src <- if (file.exists(file.path(root, "R", "data-read.R"))) root else ""
   n <- callr::r(function(src) {
     if (nzchar(src)) suppressMessages(pkgload::load_all(src, attach = FALSE, quiet = TRUE))
     else loadNamespace("metacheck")
