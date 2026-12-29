@@ -123,6 +123,48 @@ test_that("open resources need no statement; obtained records do", {
   expect_match(mo$report, "UK Biobank or NHANES", fixed = TRUE)
 })
 
+test_that("only open data that the authors used make an open resource (#991)", {
+  module <- "ethics_check"
+  existing <- "This is a secondary analysis of existing data."
+  sample <- "The analytic sample comprised 2,004 patients."
+  # software, and the data the authors share themselves, are not the source
+  other <- c("The publicly available, locally-executable workflow supports routine use.",
+             "The code of the whole pipeline is freely available.",
+             "The data that support the findings of this manuscript are openly available in Mendeley Data.")
+  for (x in other) {
+    mo <- module_run(ds_paper(abstract = existing, body = c(sample, x)), module)
+    expect_equal(mo$summary_table$data_source, "existing_unclear", info = x)
+    expect_equal(mo$traffic_light, "yellow", info = x)
+  }
+  mo <- module_run(ds_paper(abstract = existing, body = c(sample, other[1], "The study was approved by the ethics committee.")), module)
+  expect_equal(mo$traffic_light, "green")
+
+  # data that the authors used still are, also beside software
+  used <- c("We analysed a publicly available, de-identified dataset.",
+            "The data are publicly available from the CDC website.",
+            "We used freely available software to analyse publicly available survey data.")
+  for (x in used) {
+    mo <- module_run(ds_paper(abstract = existing, body = c(sample, x)), module)
+    expect_equal(mo$summary_table$data_source, "open_resource", info = x)
+  }
+})
+
+test_that("a public dataset beside the authors' own participants does not decide (#991)", {
+  module <- "ethics_check"
+  public <- "Publicly available sequencing datasets were reanalysed."
+  own <- "In total, 13 patients were included, all of whom gave written informed consent."
+  mo <- module_run(ds_paper(abstract = public, body = own), module)
+  expect_true(mo$summary_table$data_source %in% c("own", "existing_unclear"))
+  expect_equal(mo$summary_table$needs_ethics, TRUE)
+  expect_equal(mo$traffic_light, "yellow")
+
+  # a well-known resource still decides: the consent is that of its participants
+  mo <- module_run(ds_paper(abstract = "We analysed data from the UK Biobank.",
+                            body = c("Data were obtained from the UK Biobank resource.",
+                                     "All UK Biobank participants gave written informed consent.")), module)
+  expect_equal(mo$summary_table$data_source, "open_resource")
+})
+
 test_that("protocols, uncertain papers and papers without text", {
   module <- "ethics_check"
   mo <- module_run(ds_paper(body = "Participants will be recruited online and will be asked to give informed consent."), module)
