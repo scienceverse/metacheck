@@ -1,7 +1,7 @@
 # Local RegCheck server helpers
 #
-# The RegCheck Python app is bundled in inst/regcheck/. These functions start
-# it either via Docker (recommended, no Python install needed) or via a manual
+# RegCheck's Python code is bundled in inst/regcheck/, with a small server of
+# metacheck's own (local_server.py). These functions start it either via Docker (recommended, no Python install needed) or via a manual
 # Python virtual environment.
 
 .regcheck_app_dir <- function() {
@@ -17,8 +17,7 @@
 #' Set up the local RegCheck server (manual Python path)
 #'
 #' Creates a Python virtual environment inside the bundled RegCheck app
-#' directory, installs all dependencies, and downloads the NLTK data. Only
-#' needed if you are using the manual Python path -- if you have Docker,
+#' directory and installs all dependencies. Only needed if you are using the manual Python path -- if you have Docker,
 #' use [regcheck_start_local()] directly with `method = "docker"`.
 #'
 #' **System requirements:**
@@ -55,10 +54,15 @@ regcheck_setup_local <- function(python = NULL) {
          "and ensure it is on your PATH.", call. = FALSE)
   }
   ver <- tryCatch(
-    system2(python, c("-c", "import sys; print(sys.version_info[:2])"),
-            stdout = TRUE, stderr = FALSE),
+    system2(python, "--version", stdout = TRUE, stderr = FALSE),
     error = function(e) ""
   )
+  ver <- sub("^Python +", "", paste(ver, collapse = " "))
+  if (!isTRUE(tryCatch(numeric_version(sub("[^0-9.].*$", "", ver)) >= "3.12",
+                       error = function(e) FALSE))) {
+    stop("RegCheck needs Python 3.12 or later, but ", python, " is version ", ver, ".\n",
+         "Give the path to a later version in `python`.", call. = FALSE)
+  }
   message("Using Python: ", python, " (", ver, ")")
 
   if (!dir.exists(venv_dir)) {
@@ -80,16 +84,6 @@ regcheck_setup_local <- function(python = NULL) {
   ret <- system2(pip, c("install", "-r", req_file, "--quiet"))
   if (ret != 0) stop("pip install failed.", call. = FALSE)
 
-  py_bin <- if (.Platform$OS.type == "windows") {
-    file.path(venv_dir, "Scripts", "python.exe")
-  } else {
-    file.path(venv_dir, "bin", "python")
-  }
-  message("Downloading NLTK sentence tokeniser data...")
-  system2(py_bin,
-          c("-c", "import nltk; nltk.download('punkt'); nltk.download('punkt_tab')"),
-          stdout = FALSE, stderr = FALSE)
-
   message("\nSetup complete. Start the server with regcheck_start_local().")
   invisible(venv_dir)
 }
@@ -109,22 +103,36 @@ regcheck_setup_local <- function(python = NULL) {
 #' **Python path** (`method = "python"`):
 #' Requires Python 3.12+ and Ollama. Run [regcheck_setup_local()] once first.
 #'
-#' In both cases, Ollama must be running with the required models pulled.
-#' The embedding model is fixed; the language model can be any Ollama model
-#' you have pulled -- use the largest one that fits your hardware:
+#' In both cases, Ollama must be running with two models pulled: a language
+#' model, for which you should use the largest one that fits your hardware, and
+#' an embedding model, with which RegCheck finds the relevant passages:
 #' ```
 #' ollama pull nomic-embed-text-v2-moe
-#' ollama pull llama3.2          # or llama3.1, mistral, etc.
+#' ollama pull llama3.2          # or gpt-oss:20b, mistral, etc.
 #' ```
 #'
-#' The API token is set automatically to `"metacheck-local"` -- no manual
-#' token configuration needed.
+#' To use Ollama on another computer, set the `OLLAMA_BASE_URL` environment
+#' variable to its address (default `http://localhost:11434`). The texts of the
+#' paper and the preregistration are then sent to that computer.
+#'
+#' RegCheck sends long questions to the model. Ollama silently drops the part
+#' of a question that does not fit in the model's context window, which is only
+#' 4,096 tokens by default on a computer with little video memory. Set the
+#' environment variable `OLLAMA_CONTEXT_LENGTH` of the Ollama server to at
+#' least 32768, if your hardware allows it.
+#'
+#' The server has a fixed API token, which metacheck uses by itself, and can be
+#' reached only from your own computer.
 #'
 #' @param method `"docker"` (default) or `"python"`
 #' @param model Ollama language model to use. Defaults to `NULL`, which
-#'   auto-selects the largest language model currently pulled in Ollama. Any
+#'   auto-selects the largest language model currently pulled in Ollama, except
+#'   models that only read text from images (with "ocr" in their name). Any
 #'   model you have pulled with `ollama pull` can be used here -- larger
 #'   models generally produce better judgements.
+#' @param embedding_model Ollama embedding model to use. Defaults to `NULL`,
+#'   which takes `nomic-embed-text-v2-moe` if you have it, and otherwise the
+#'   largest embedding model currently pulled in Ollama.
 #' @param port port to run the server on (default 8000)
 #'
 #' @return invisibly, the process object
@@ -137,6 +145,7 @@ regcheck_setup_local <- function(python = NULL) {
 #' }
 regcheck_start_local <- function(method = c("docker", "python"),
                                  model  = NULL,
+                                 embedding_model = NULL,
                                  port   = 8000) {
   method <- match.arg(method)
 
@@ -147,30 +156,19 @@ regcheck_start_local <- function(method = c("docker", "python"),
 
   app_dir <- .regcheck_app_dir()
 
-  # the local server always uses the built-in default token; set it in this R
-  # session so regcheck_compare() picks it up automatically
-  Sys.setenv(REGCHECK_API_TOKEN = .regcheck_default_token)
+  ollama_url <- rep_if(Sys.getenv("OLLAMA_BASE_URL"), "http://localhost:11434", replace = "")
+  ollama_url <- sub("/+$", "", ollama_url)
+  models <- .regcheck_ollama_models(ollama_url, model, embedding_model)
+  model <- models$model
+  embedding_model <- models$embedding_model
 
-  # auto-select model if not specified ----
-  if (is.null(model)) {
-    ollama_base_url <- rep_if(Sys.getenv("OLLAMA_BASE_URL"), "http://localhost:11434", replace = "")
-    models <- tryCatch(ellmer::models_ollama(ollama_base_url),
-                       error = function(e) NULL)
-    if (is.null(models) || nrow(models) == 0) {
-      stop("Ollama is not running or has no models pulled.\n",
-           "Start Ollama and pull a language model, e.g.:\n",
-           "  ollama pull llama3.2", call. = FALSE)
-    }
-    lm_models <- models[grepl("completion", models$capabilities), ]
-    if (nrow(lm_models) == 0) {
-      stop("No language models found in Ollama (only embedding models are installed).\n",
-           "Pull a language model, e.g.:\n",
-           "  ollama pull llama3.2", call. = FALSE)
-    }
-    model <- lm_models$id[which.max(lm_models$size)]
-    message("Auto-selected Ollama model: ", model)
-  }
+  # the server's messages go to a file: a pipe that is never read fills up, and
+  # then the server stands still
+  log_file <- tempfile("regcheck_server_", fileext = ".log")
 
+  # "current" (in env, below) lets our values replace those of this session;
+  # with c(Sys.getenv(), ...) both were passed on and Windows took the first, so
+  # the server got the user's own REGCHECK_API_TOKEN and refused metacheck's
   if (method == "docker") {
     docker <- Sys.which("docker")
     if (!nzchar(docker)) {
@@ -178,21 +176,24 @@ regcheck_start_local <- function(method = c("docker", "python"),
            call. = FALSE)
     }
     message("Starting local RegCheck server via Docker at http://localhost:", port,
-            " (model: ", model, ") ...")
+            " (model: ", model, ", embedding model: ", embedding_model, ") ...")
     message("(First run will build the image -- this takes a few minutes.)")
     proc <- processx::process$new(
       command = docker,
       args    = c("compose", "up", "--build", "--force-recreate"),
       wd      = app_dir,
       env     = c(
-        Sys.getenv(),
+        "current",
         OLLAMA_MODEL        = model,
+        OLLAMA_EMBEDDING_MODEL = embedding_model,
+        # inside Docker, localhost is the container itself
+        REGCHECK_OLLAMA_URL = sub("^(https?://)(localhost|127\\.0\\.0\\.1)(?=[:/]|$)",
+                                  "\\1host.docker.internal", ollama_url, perl = TRUE),
         # the host port; docker-compose.yml fixed it at 8000 and `port` was ignored (U14)
-        REGCHECK_PORT       = as.character(port),
-        REGCHECK_API_TOKEN  = Sys.getenv("REGCHECK_API_TOKEN")
+        REGCHECK_PORT       = as.character(port)
       ),
-      stdout  = "|",
-      stderr  = "|",
+      stdout  = log_file,
+      stderr  = "2>&1",
       cleanup = TRUE
     )
   } else {
@@ -207,20 +208,22 @@ regcheck_start_local <- function(method = c("docker", "python"),
       file.path(venv_dir, "bin", "uvicorn")
     }
     message("Starting local RegCheck server (Python) at http://localhost:", port,
-            " (model: ", model, ") ...")
+            " (model: ", model, ", embedding model: ", embedding_model, ") ...")
     proc <- processx::process$new(
       command = uvicorn,
-      args    = c("backend.main:create_app", "--factory",
+      args    = c("local_server:app",
                   "--host", "127.0.0.1",
                   "--port", as.character(port)),
       wd      = app_dir,
       env     = c(
-        Sys.getenv(),
+        "current",
         OLLAMA_MODEL       = model,
-        REGCHECK_API_TOKEN = Sys.getenv("REGCHECK_API_TOKEN")
+        OLLAMA_EMBEDDING_MODEL = embedding_model,
+        OLLAMA_BASE_URL    = ollama_url,
+        REGCHECK_API_TOKEN = .regcheck_default_token
       ),
-      stdout  = "|",
-      stderr  = "|",
+      stdout  = log_file,
+      stderr  = "2>&1",
       cleanup = TRUE
     )
   }
@@ -231,9 +234,8 @@ regcheck_start_local <- function(method = c("docker", "python"),
   ready <- FALSE
   while (Sys.time() < deadline) {
     if (!proc$is_alive()) {
-      err <- proc$read_all_error()
-      out <- proc$read_all_output()
-      stop("RegCheck server failed to start.\n", err, out, call. = FALSE)
+      out <- utils::tail(readLines(log_file, warn = FALSE), 30)
+      stop("RegCheck server failed to start.\n", paste(out, collapse = "\n"), call. = FALSE)
     }
     up <- tryCatch({
       httr2::request(server_url) |>
@@ -251,15 +253,57 @@ regcheck_start_local <- function(method = c("docker", "python"),
                    call. = FALSE)
 
   message("RegCheck server running (PID ", proc$get_pid(), "). ",
-          "Stop it with regcheck_stop_local().")
+          "Stop it with regcheck_stop_local().\n",
+          "Its messages are in ", log_file)
 
   assign(".regcheck_proc", proc, envir = .regcheckEnv)
+  assign(".regcheck_method", method, envir = .regcheckEnv)
   invisible(proc)
+}
+
+# The language model and the embedding model to use, checked against the models
+# in Ollama. RegCheck cannot compare anything without an embedding model, and
+# said so only in the explanation of every dimension.
+.regcheck_ollama_models <- function(ollama_url, model = NULL, embedding_model = NULL) {
+  models <- tryCatch(ellmer::models_ollama(ollama_url), error = function(e) NULL)
+  if (is.null(models) || nrow(models) == 0) {
+    stop("Ollama is not running at ", ollama_url, " or has no models pulled.\n",
+         "Start Ollama and pull a language model, e.g.:\n",
+         "  ollama pull llama3.2", call. = FALSE)
+  }
+
+  pick <- function(wanted, found, what, example) {
+    if (!is.null(wanted)) {
+      # Ollama gives the tag "latest" to a model pulled without a tag
+      if (sub(":latest$", "", wanted) %in% sub(":latest$", "", models$id)) return(wanted)
+      stop("The model ", wanted, " is not in Ollama. Pull it with:\n",
+           "  ollama pull ", wanted, call. = FALSE)
+    }
+    if (nrow(found) == 0) {
+      stop("No ", what, " model found in Ollama. Pull one, e.g.:\n",
+           "  ollama pull ", example, call. = FALSE)
+    }
+    id <- found$id[which.max(found$size)]
+    message("Auto-selected Ollama ", what, " model: ", id)
+    id
+  }
+
+  lm <- models[grepl("completion", models$capabilities) &
+                 !grepl("ocr", models$id, ignore.case = TRUE), ]
+  em <- models[grepl("embedding", models$capabilities), ]
+  preferred <- em[sub(":latest$", "", em$id) == "nomic-embed-text-v2-moe", ]
+  if (nrow(preferred) > 0) em <- preferred
+
+  list(
+    model = pick(model, lm, "language", "llama3.2"),
+    embedding_model = pick(embedding_model, em, "embedding", "nomic-embed-text-v2-moe")
+  )
 }
 
 #' Stop the local RegCheck server
 #'
-#' Kills the background process started by [regcheck_start_local()].
+#' Stops the background process started by [regcheck_start_local()], and with
+#' Docker also removes the container of the server (not its image).
 #'
 #' @return invisibly NULL
 #' @export
@@ -274,6 +318,11 @@ regcheck_stop_local <- function() {
   if (is.null(proc) || !proc$is_alive()) {
     message("No local RegCheck server appears to be running.")
     return(invisible(NULL))
+  }
+  if (identical(.regcheckEnv$.regcheck_method, "docker")) {
+    # the container keeps running when only the process that started it is ended
+    processx::run("docker", c("compose", "down"), wd = .regcheck_app_dir(),
+                  error_on_status = FALSE)
   }
   proc$kill()
   message("Local RegCheck server stopped.")

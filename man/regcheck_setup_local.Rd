@@ -15,8 +15,7 @@ invisibly, the path to the virtual environment
 }
 \description{
 Creates a Python virtual environment inside the bundled RegCheck app
-directory, installs all dependencies, and downloads the NLTK data. Only
-needed if you are using the manual Python path -- if you have Docker,
+directory and installs all dependencies. Only needed if you are using the manual Python path -- if you have Docker,
 use \code{\link[=regcheck_start_local]{regcheck_start_local()}} directly with \code{method = "docker"}.
 }
 \details{

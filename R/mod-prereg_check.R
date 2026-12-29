@@ -770,6 +770,26 @@ prereg_schema <- data.frame(
 )
 
 
+## The text of a paper for RegCheck ----
+# without the reference list; paragraphs apart and each section's heading on a
+# line of its own, because RegCheck splits a paper into passages at its headings
+.regcheck_paper_text <- function(paper) {
+  rows <- .non_ref_text_rows(paper)
+  if (!nrow(rows)) rows <- paper$text
+  id <- function(col) if (col %in% names(rows)) rows[[col]] else rep(NA, nrow(rows))
+  section <- id("section_id")
+  block <- paste(section, id("paragraph_id"))
+  start <- c(TRUE, block[-1] != block[-length(block)])
+  new_section <- c(TRUE, !mapply(identical, section[-1], section[-length(section)]))
+  header <- paper$section$header[match(section, paper$section$section_id)]
+  if (is.null(header)) header <- rep(NA_character_, nrow(rows))
+  has_header <- new_section & !is.na(header) & nzchar(trimws(header))
+
+  sep <- ifelse(start, "\n\n", " ")
+  sep[1] <- ""
+  paste0(sep, ifelse(has_header, paste0(header, "\n"), ""), rows$text, collapse = "")
+}
+
 ## Flatten a prereg_info row to text for RegCheck ----
 # one "field_name\nvalue" block per non-empty schema field, so RegCheck
 # receives the full structured content of the preregistration

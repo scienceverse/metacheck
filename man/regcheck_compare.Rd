@@ -8,35 +8,42 @@ regcheck_compare(
   paper_text,
   prereg_text = NULL,
   registration_id = NULL,
-  client = c("ollama", "groq", "openai", "deepseek"),
+  client = c("ollama", "openai", "claude", "deepseek", "qwen"),
   base_url = NULL,
   api_token = NULL,
   dimensions = NULL,
+  dimension_set = NULL,
   reasoning_effort = "medium",
   poll_interval = 5,
   timeout = 3600
 )
 }
 \arguments{
-\item{paper_text}{the full text of the paper (single string)}
+\item{paper_text}{the full text of the paper (single string); headings on a
+line of their own help RegCheck to find the right passages}
 
 \item{prereg_text}{the text of the preregistration (single string); provide
 exactly one of \code{prereg_text} or \code{registration_id}}
 
-\item{registration_id}{a clinical trial registration ID (NCT number) to
-compare against, as an alternative to \code{prereg_text}}
+\item{registration_id}{the ID of a clinical trial registration (such as an
+NCT number) to compare against, as an alternative to \code{prereg_text}}
 
 \item{client}{the LLM client the RegCheck server should use: "ollama"
-(local), "groq", "openai", or "deepseek"}
+(your own computer), "openai", "claude", "deepseek", or "qwen"}
 
 \item{base_url}{the base URL of the RegCheck server; defaults to
-\verb{http://localhost:8000} for ollama and the hosted RegCheck app otherwise
+\verb{http://localhost:8000} for ollama and the public RegCheck server otherwise
 (can also be set with the \code{REGCHECK_BASE_URL} environment variable)}
 
 \item{api_token}{the RegCheck API token}
 
 \item{dimensions}{optional data frame with columns \code{dimension} and
-\code{definition} to override the server's default comparison dimensions}
+\code{definition}, used instead of \code{dimension_set}}
+
+\item{dimension_set}{the RegCheck set of dimensions to compare:
+"psychology", "clinical", "economics", "preclinical", or
+"political_science". Defaults to "clinical" with a \code{registration_id} and
+to "psychology" otherwise}
 
 \item{reasoning_effort}{reasoning effort for OpenAI models ("low",
 "medium", "high"); ignored by other clients}
@@ -47,7 +54,8 @@ compare against, as an alternative to \code{prereg_text}}
 }
 \value{
 a data frame with one row per compared dimension, with columns
-\code{dimension}, \code{deviation_judgement} ("yes", "no", or "missing"),
+\code{dimension}, \code{deviation_judgement} ("yes", "no", or "missing"; another
+value or an empty one means that the model gave no usable judgement),
 \code{paper_summary}, \code{prereg_summary}, \code{deviation_information},
 \code{paper_quotes}, and \code{prereg_quotes}. The raw server result is attached
 as the "regcheck_result" attribute.
@@ -60,22 +68,25 @@ exclusion criteria) and judge for each dimension whether the paper deviates
 from the registration.
 }
 \details{
-By default this uses the locally running RegCheck server bundled in metacheck
-with Ollama (\code{client = "ollama"}, \verb{http://localhost:8000}), so no text
-leaves your machine. Set \code{client} to \code{"groq"}, \code{"openai"} or \code{"deepseek"} to use the
-hosted RegCheck app instead; note that this sends the full paper and
-registration text to that server and the corresponding LLM provider.
+By default this uses the RegCheck server bundled in metacheck, running on
+your own computer with Ollama (\code{client = "ollama"}, \verb{http://localhost:8000};
+see \code{\link[=regcheck_start_local]{regcheck_start_local()}}), so the text only goes to the Ollama server
+you use. Set \code{client} to \code{"openai"}, \code{"claude"}, \code{"deepseek"} or \code{"qwen"}
+to use the public RegCheck server instead; note that this sends the full
+paper and registration text to that server and to the provider of the model.
+The report is then kept in your RegCheck account, visible only to you; the
+message at the start gives its address, where you can also delete it.
 
-All RegCheck servers (including a local one) require an API token. Set it
-in your \code{.Renviron} (use \code{usethis::edit_r_environ()}) as:
+The public server requires an API key. Sign in at RegCheck, create a key on
+your profile page (it starts with \code{rc_live_}), and set it in your
+\code{.Renviron} (use \code{usethis::edit_r_environ()}) as:
 
 \code{REGCHECK_API_TOKEN="your_token"}
 
-For a local server this must match the \code{REGCHECK_API_TOKEN} you configured
-when starting the server.
+The server on your own computer needs no key.
 
-A comparison makes one LLM call per dimension and can take several minutes.
-The function polls the server until the comparison completes.
+A comparison makes at least one LLM call per dimension and can take several
+minutes. The function polls the server until the comparison completes.
 }
 \examples{
 \dontrun{

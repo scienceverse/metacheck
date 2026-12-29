@@ -1,23 +1,16 @@
-# Dependencies for metacheck local RegCheck server.
-# Note: redis is replaced by an in-memory store (memstore.py).
+# Dependencies of metacheck's local RegCheck server: the part of RegCheck's own
+# requirements.txt that a comparison needs.
 --index-url https://pypi.org/simple
---extra-index-url https://download.pytorch.org/whl/cpu
 fastapi==0.162.2
+starlette==1.10.0
 uvicorn==0.54.0
 pydantic==2.14.3
-starlette==1.10.0
 python-multipart==0.0.33
-openai==2.6.0
-groq==0.11.0
 httpx==0.27.0
-requests==2.34.2
 numpy==1.26.4
-scikit-learn==1.5.0
-nltk==3.10.4
-tiktoken==0.7.0
-python-dotenv==1.2.4
-itsdangerous==2.2.0
-python-docx==1.1.2
+openai==2.6.0
 PyMuPDF==1.24.5
-fpdf2==2.8.9
-redis==5.0.6
+python-docx==1.1.2
+requests==2.34.2
+python-dotenv==1.2.4
+tiktoken==0.7.0

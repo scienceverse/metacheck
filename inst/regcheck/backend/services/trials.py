@@ -7,6 +7,8 @@ from typing import Any, Dict, Tuple
 
 import requests
 
+from .registry_versions import AUTO, VersionSelector, parse_version_selector
+
 logger = logging.getLogger(__name__)
 
 V2_STUDY_URL = "https://clinicaltrials.gov/api/v2/studies/{nct_id}"
@@ -36,22 +38,28 @@ def parse_date(date_str: str | None) -> date | None:
     return None
 
 
-def fetch_latest_study(nct_id: str) -> Dict[str, Any]:
-    response = requests.get(V2_STUDY_URL.format(nct_id=nct_id), timeout=30)
+def fetch_latest_study(
+    nct_id: str, session: requests.Session | None = None
+) -> Dict[str, Any]:
+    response = (session or requests).get(V2_STUDY_URL.format(nct_id=nct_id), timeout=30)
     response.raise_for_status()
     return response.json()
 
 
-def fetch_history(nct_id: str) -> list[dict[str, Any]]:
-    response = requests.get(HISTORY_LIST_URL.format(nct_id=nct_id), timeout=30)
+def fetch_history(
+    nct_id: str, session: requests.Session | None = None
+) -> list[dict[str, Any]]:
+    response = (session or requests).get(HISTORY_LIST_URL.format(nct_id=nct_id), timeout=30)
     response.raise_for_status()
     payload = response.json()
     changes = payload.get("changes", [])
     return changes if isinstance(changes, list) else []
 
 
-def fetch_version(nct_id: str, version: int) -> Dict[str, Any]:
-    response = requests.get(
+def fetch_version(
+    nct_id: str, version: int, session: requests.Session | None = None
+) -> Dict[str, Any]:
+    response = (session or requests).get(
         HISTORY_VERSION_URL.format(nct_id=nct_id, version=version), timeout=30
     )
     response.raise_for_status()
@@ -97,16 +105,80 @@ def select_version_before_start(
     return parsed[0][0], earliest_date, latest_date
 
 
-def fetch_trial_json_with_metadata(nct_id: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    latest = fetch_latest_study(nct_id)
+def _history_versions(history: list[dict[str, Any]]) -> list[tuple[int, date | None]]:
+    """``(api_version, date)`` per history entry, ordered oldest first. The API
+    numbers versions from 0; the website shows the same versions from 1."""
+    versions: list[tuple[int, date | None]] = []
+    for entry in history:
+        try:
+            versions.append((int(entry.get("version")), parse_date(entry.get("date"))))
+        except (TypeError, ValueError):
+            continue
+    versions.sort(key=lambda item: item[0])
+    return versions
+
+
+def _resolve_explicit_version(
+    nct_id: str, selector: VersionSelector, versions: list[tuple[int, date | None]]
+) -> int:
+    """The API version number an explicit (non-auto) selector names."""
+    if not versions:
+        raise ValueError(f"ClinicalTrials.gov returned no version history for {nct_id}.")
+    if selector.kind == "latest":
+        return versions[-1][0]
+    if selector.kind == "first":
+        return versions[0][0]
+    if selector.kind == "number":
+        wanted = (selector.number or 0) - 1  # website numbering is 1-based
+        if wanted not in {ver for ver, _ in versions}:
+            raise ValueError(
+                f"{nct_id} has no version {selector.number}; ClinicalTrials.gov lists versions "
+                f"{versions[0][0] + 1} to {versions[-1][0] + 1}."
+            )
+        return wanted
+    if selector.kind == "date":
+        on = selector.on
+        eligible = [ver for ver, dt in versions if dt is not None and on is not None and dt <= on]
+        if not eligible:
+            first_date = next((dt for _, dt in versions if dt is not None), None)
+            raise ValueError(
+                f"{nct_id} had no registered version on {selector}; its first version is dated "
+                f"{first_date.isoformat() if first_date else 'unknown'}."
+            )
+        return eligible[-1]
+    raise ValueError(f"Unsupported registration version '{selector}'.")
+
+
+def fetch_trial_json_with_metadata(
+    nct_id: str, version: "VersionSelector | str | int | None" = None
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Fetch ``nct_id`` at the requested registration version (see
+    ``registry_versions``); the default is the version in force at study start."""
+    selector = parse_version_selector(version)
+    # The history endpoints 403 without the ncbi_sid cookie set by the study
+    # request, so all three calls must share one session (issue #5).
+    with requests.Session() as session:
+        return _fetch_trial_json_with_metadata(nct_id, session, selector)
+
+
+def _fetch_trial_json_with_metadata(
+    nct_id: str, session: requests.Session, selector: VersionSelector = AUTO
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    latest = fetch_latest_study(nct_id, session)
     status = latest.get("protocolSection", {}).get("statusModule", {})
     start_date = parse_date((status.get("startDateStruct") or {}).get("date"))
 
+    # ``selected_version`` / ``target_version`` / ``latest_history_version`` keep
+    # the API's 0-based numbering (stored in existing reports);
+    # ``selected_version_number`` is the 1-based number the website shows.
     metadata: dict[str, Any] = {
+        "registry": "clinicaltrials.gov",
         "nct_id": nct_id,
         "start_date": start_date.isoformat() if start_date else None,
+        "version_selector": str(selector),
         "source": "latest",
         "selected_version": None,
+        "selected_version_number": None,
         "selected_version_date": None,
         "history_length": 0,
         "target_version": None,
@@ -115,55 +187,56 @@ def fetch_trial_json_with_metadata(nct_id: str) -> Tuple[Dict[str, Any], Dict[st
         "latest_history_version": -1,
     }
 
-    if not start_date:
+    if selector.is_auto and not start_date:
         return latest, metadata
 
-    history = fetch_history(nct_id)
-    metadata["history_length"] = len(history)
-
-    target_version, earliest_date, latest_date = select_version_before_start(history, start_date)
-    versions: list[int] = []
-    for entry in history:
-        try:
-            versions.append(int(entry.get("version")))
-        except (TypeError, ValueError):
-            continue
-
+    history = fetch_history(nct_id, session)
+    versions = _history_versions(history)
+    dated = [dt for _, dt in versions if dt is not None]
+    latest_history_version = versions[-1][0] if versions else -1
     metadata.update(
         {
-            "target_version": target_version,
-            "earliest_version_date": earliest_date.isoformat() if earliest_date else None,
-            "latest_version_date": latest_date.isoformat() if latest_date else None,
-            "latest_history_version": max(versions, default=-1),
+            "history_length": len(history),
+            "earliest_version_date": min(dated).isoformat() if dated else None,
+            "latest_version_date": max(dated).isoformat() if dated else None,
+            "latest_history_version": latest_history_version,
         }
     )
 
+    if selector.is_auto:
+        target_version, _earliest, _latest = select_version_before_start(history, start_date)
+    else:
+        target_version = _resolve_explicit_version(nct_id, selector, versions)
+    metadata["target_version"] = target_version
     if target_version is None:
         return latest, metadata
 
-    if target_version == metadata["latest_history_version"]:
-        metadata["selected_version"] = target_version
-        metadata["selected_version_date"] = metadata.get("latest_version_date")
+    version_dates = dict(versions)
+
+    def _selected(source: str) -> None:
+        selected_date = version_dates.get(target_version)
+        metadata.update(
+            {
+                "source": source,
+                "selected_version": target_version,
+                "selected_version_number": target_version + 1,
+                "selected_version_date": selected_date.isoformat() if selected_date else None,
+            }
+        )
+
+    if target_version == latest_history_version:
+        _selected("latest")
         return latest, metadata
 
-    historical = fetch_version(nct_id, target_version)
+    historical = fetch_version(nct_id, target_version, session)
     if not historical:
-        return latest, metadata
+        if selector.is_auto:
+            return latest, metadata
+        raise ValueError(
+            f"ClinicalTrials.gov returned no data for version {target_version + 1} of {nct_id}."
+        )
 
-    metadata["source"] = "history"
-    metadata["selected_version"] = target_version
-    selected_date = None
-    for entry in history:
-        try:
-            version = int(entry.get("version"))
-        except (TypeError, ValueError):
-            continue
-        if version == target_version:
-            selected_date = parse_date(entry.get("date"))
-            break
-    if selected_date:
-        metadata["selected_version_date"] = selected_date.isoformat()
-
+    _selected("history")
     logger.info(
         "Using historical ClinicalTrials.gov version for %s",
         nct_id,
@@ -171,28 +244,6 @@ def fetch_trial_json_with_metadata(nct_id: str) -> Tuple[Dict[str, Any], Dict[st
     )
     return historical, metadata
 
-
-def fetch_trial_json(nct_id: str) -> Dict[str, Any]:
-    return fetch_latest_study(nct_id)
-
-
-def flatten_json(data: Dict[str, Any], parent_key: str = "", sep: str = " → ") -> Dict[str, str]:
-    items: Dict[str, str] = {}
-    for key, value in data.items():
-        cleaned_key = key.replace("Module", "").replace("module", "")
-        new_key = f"{parent_key}{sep}{cleaned_key}" if parent_key else cleaned_key
-
-        if isinstance(value, dict):
-            items.update(flatten_json(value, new_key, sep=sep))
-        elif isinstance(value, list):
-            if all(isinstance(item, dict) for item in value):
-                for index, item in enumerate(value):
-                    items.update(flatten_json(item, f"{new_key}[{index}]", sep=sep))
-            else:
-                items[new_key] = "\n".join(map(str, value))
-        elif value not in [None, ""]:
-            items[new_key] = str(value)
-    return items
 
 
 def nested_flatten_json(
@@ -222,21 +273,11 @@ def nested_flatten_json(
     return nested
 
 
-def extract_flattened_trial(nct_id: str) -> Dict[str, str]:
-    trial_json, _metadata = fetch_trial_json_with_metadata(nct_id)
-    protocol_section = trial_json.get("protocolSection", {})
-    return flatten_json(protocol_section)
-
-
-def extract_nested_trial(nct_id: str) -> Dict[str, Dict[str, str]]:
-    trial_json, _metadata = fetch_trial_json_with_metadata(nct_id)
-    protocol_section = trial_json.get("protocolSection", {})
-    return nested_flatten_json(protocol_section)
-
 
 def extract_nested_trial_with_metadata(
     nct_id: str,
+    version: "VersionSelector | str | int | None" = None,
 ) -> Tuple[Dict[str, Dict[str, str]], Dict[str, Any]]:
-    trial_json, metadata = fetch_trial_json_with_metadata(nct_id)
+    trial_json, metadata = fetch_trial_json_with_metadata(nct_id, version)
     protocol_section = trial_json.get("protocolSection", {})
     return nested_flatten_json(protocol_section), metadata
