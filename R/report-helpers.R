@@ -1387,7 +1387,7 @@ scroll_table <- function(table,
     .report_sanitize_table_html(gsub("_", "_<wbr>", col_names, fixed = TRUE))
   }
   hdr_cells <- vapply(seq_len(nc), function(j) {
-    cls <- if (numeric_cols[[j]]) ' class="dt-right"' else ""
+    cls <- if (numeric_cols[[j]]) ' class="n"' else ""
     paste0("<th", cls, ">", hdr_labels[[j]], "</th>")
   }, character(1L))
   header_html <- paste(hdr_cells, collapse = "")
@@ -1411,7 +1411,7 @@ scroll_table <- function(table,
       txt <- gsub("\r\n|\r|\n", "<br>", txt, perl = TRUE)
       txt <- .report_sanitize_table_html(txt)
     }
-    cls <- if (numeric_cols[[j]]) ' class="dt-right"' else ""
+    cls <- if (numeric_cols[[j]]) ' class="n"' else ""
     na_attr <- ifelse(na_mask, ' data-na="1"', "")
     paste0("<td", cls, na_attr, ">", txt, "</td>")
   })
@@ -1500,7 +1500,7 @@ scroll_table <- function(table,
     ".datatables .dt-scroll { overflow-x: auto; }\n",
     "table.dataTable { width: 100%; border-collapse: collapse; border: 1px solid #d8dee2; }\n",
     "table.dataTable th, table.dataTable td { padding: 0.35em 0.6em; border: 1px solid #d8dee2; vertical-align: top; text-align: left; }\n",
-    "table.dataTable .dt-right { text-align: right; }\n",
+    "table.dataTable .n { text-align: right; }\n",
     "table.dataTable tr.odd { background-color: #ffffff; }\n",
     "table.dataTable tr.even { background-color: #f6f7f7; }\n",
     ".quarto-dark table.dataTable, .quarto-dark table.dataTable th, .quarto-dark table.dataTable td { border-color: #555; }\n",
