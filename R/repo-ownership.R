@@ -48,6 +48,10 @@
   orc <- au$orcid %||% character(0)
   orc <- unlist(regmatches(orc, gregexpr("\\d{4}-\\d{4}-\\d{4}-\\d{3}[0-9X]", orc)))
   aff <- unlist(strsplit(au$affiliation[!is.na(au$affiliation)], "[;\n\t]+"))
+  # bibr gives the university as the author's institution; a hospital,
+  # institute or lab below it, which can have made a deposit as well, is in
+  # the department
+  aff <- c(aff, stats::na.omit(as.character(paper$affiliation$department)))
   aff <- unique(trimws(aff)); aff <- aff[nchar(aff) > 2]
   b <- paper$bib
   yr <- if (is.data.frame(b) && "year" %in% names(b)) suppressWarnings(as.numeric(b$year)) else numeric(0)
