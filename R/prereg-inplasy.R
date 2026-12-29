@@ -106,7 +106,8 @@
   if (is.character(page)) return(page)
   pdf <- xml2::xml_attr(xml2::xml_find_all(page, "//a[contains(@href, '.pdf')]"), "href")
   pdf <- pdf[grepl("inplasy.com/wp-content/uploads", pdf, fixed = TRUE)]
-  if (!length(pdf)) return("not found on INPLASY")
+  # a number it does not have is answered with 404, read above
+  if (!length(pdf)) return("INPLASY gave a page without a protocol")
   title <- xml2::xml_text(xml2::xml_find_first(page, "//*[contains(@class, 'elementor-heading-title')][not(starts-with(normalize-space(), 'INPLASY'))]"))
   resp <- .prereg_get(pdf[1], "INPLASY", accept = "application/pdf")
   if (is.character(resp)) return(resp)

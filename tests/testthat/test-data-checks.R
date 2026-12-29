@@ -1003,6 +1003,18 @@ test_that(".data_source_keys", {
   expect_equal(.data_source_keys(character(0)), character(0))
 })
 
+test_that("a long text on one line is reported as no table (#908)", {
+  llm_use(FALSE)
+  local <- withr::local_tempdir()
+  writeLines(strrep("once upon a time there was a cat ", 5000), file.path(local, "corpus.dat"), sep = "")
+  write.csv(data.frame(id = 1:5, score = c(2, 4, 3, 5, 1)), file.path(local, "scores.csv"), row.names = FALSE)
+  mo <- module_run(test_paper("Data are shared."), "data_check", local_path = local, local_only = TRUE)
+  row <- mo$structure[mo$structure$file_name == "corpus.dat", ]
+  expect_false(row$tabular_usable)
+  expect_match(row$non_tabular_reason, "one long text on a single line")
+  expect_equal(unique(mo$table$source_file), "scores.csv")
+})
+
 test_that("a table with column names but no rows is set aside without describing its columns (#756)", {
   llm_use(FALSE)
   d <- withr::local_tempdir()
@@ -3056,4 +3068,41 @@ test_that("data files are not read once the time for reading a paper's files is 
   withr::local_options(metacheck.max_read_time = Inf)
   unlimited <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
   expect_equal(length(unique(unlimited$table$source_file)), 3)
+})
+
+test_that("data_check does not download the files of installed software (#920)", {
+  # a committed node_modules folder held 19,426 of a repository's 24,021
+  # files, on which data_check spent its 15 minutes of downloading
+  llm_use(FALSE)
+  paper <- test_paper()
+  files <- c("data.csv", "README.md",
+             "node_modules/seedrandom/test/data.csv",
+             "node_modules/seedrandom/README.md",
+             "node_modules/seedrandom/package.json")
+  tbl <- data.frame(paper_id = paper_id(paper), repo_url = "https://github.com/a/b",
+                    file_name = basename(files), file_path = files,
+                    file_url = paste0("https://raw.githubusercontent.com/a/b/HEAD/", files),
+                    file_location = NA_character_, file_size = 100)
+  asked <- character(0)
+  local_mocked_bindings(download_repo_files = function(files, ...) {
+    asked <<- c(asked, files$file_path)
+    files
+  })
+  fake <- structure(list(module = "repo_check", table = tbl, paper = paper,
+                         summary_table = data.frame(paper_id = paper_id(paper))),
+                    class = "metacheck_module_output")
+  mo <- suppressMessages(suppressWarnings(module_run(fake, "data_check")))
+  expect_true(all(c("data.csv", "README.md") %in% asked))
+  expect_false(any(grepl("node_modules", asked)))
+  soft <- grepl("node_modules", mo$structure$file_path)
+  expect_true(all(mo$structure$data_type[soft] == "materials"))
+  # only the authors' own data file is counted as not read
+  expect_match(mo$summary_text, "1 tabular data file could not be read", fixed = TRUE)
+
+  # not with download = "all" either
+  asked <- character(0)
+  mo <- suppressMessages(suppressWarnings(
+    module_run(fake, "data_check", download = "all", skip_types = character(0))))
+  expect_true("data.csv" %in% asked)
+  expect_false(any(grepl("node_modules", asked)))
 })

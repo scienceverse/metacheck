@@ -513,6 +513,13 @@
                            error = function(e) NULL)
   nm <- columns$column_name
   src <- columns$source_file[1]
+  # (whether the code uses each column's name, asked once for the columns
+  # that are in a candidate set: a column is in many sets)
+  in_code <- rep(NA, length(nm))
+  if (nzchar(code_text)) {
+    asked <- unique(match(unlist(cands$columns), nm))
+    in_code[asked] <- vapply(tolower(nm[asked]), function(x) .code_uses_name(x, code_names, code_text), logical(1))
+  }
   col_of <- function(d, x) if (!is.null(d) && x %in% names(d)) as.character(d[[x]]) else
     rep(NA_character_, length(nm))
   all_same <- function(v) all(!is.na(v) & nzchar(v)) && length(unique(v)) == 1
@@ -541,8 +548,7 @@
     r$share_likert <- mean(col_of(columns, "concept")[p] %in% "likert")
     lab <- col_of(labels, "label")[p]
     r$share_labelled <- mean(!is.na(lab) & nzchar(lab))
-    r$share_in_code <- if (nzchar(code_text)) mean(vapply(tolower(cols), function(x)
-      .code_uses_name(x, code_names, code_text), logical(1))) else NA_real_
+    r$share_in_code <- if (nzchar(code_text)) mean(in_code[p]) else NA_real_
     r$rating_like <- isTRUE(.scale_block_is_ratinglike(cols, src, columns))
     nu <- col_of(columns, "representation")[p] %in% "numeric"
     r$share_not_whole <- if (any(nu)) mean(col_of(columns, "whole")[p][nu] %in% "FALSE") else 0
@@ -584,6 +590,7 @@
 # in the code, and each such run cut off before each of its full stops
 # ("dat.item1.mean" also gives "dat" and "dat.item1"), as the names of an
 # environment; and `asked`, the answers given so far.
+.code_name_max <- 1000L
 .code_name_index <- function(lines) {
   runs <- unique(unlist(lapply(split(lines, ceiling(seq_along(lines) / 20000)), function(part)
     unique(unlist(regmatches(part, gregexpr("[a-z0-9_.]+", part))))), use.names = FALSE))
@@ -594,7 +601,11 @@
     if (length(at)) substring(r, 1L, at - 1L) else character(0)
   }), use.names = FALSE))
   all <- unique(c(runs, cut))
-  all <- all[!is.na(all) & nzchar(all)]
+  # (a run of more than .code_name_max bytes cannot be a name in R, and made
+  # the index fail for code with compressed JavaScript or an image stored as
+  # text: every name was then searched for in the whole text. No such run is
+  # indexed; a name that long is searched for, see .code_uses_name())
+  all <- all[!is.na(all) & nzchar(all) & nchar(all, type = "bytes") <= .code_name_max]
   index <- new.env(parent = emptyenv())
   index$runs <- list2env(stats::setNames(rep(list(TRUE), length(all)), all),
                          envir = new.env(hash = TRUE, parent = emptyenv(), size = length(all)))
@@ -607,11 +618,20 @@
 # full stops; any other name (with a space or a hyphen, say) is searched for in
 # `code_text`, once per name.
 .code_uses_name <- function(x, index, code_text) {
-  search <- function() grepl(paste0("(?<![a-z0-9_.])", .regex_escape(x), "(?![a-z0-9_])"),
-                             code_text, perl = TRUE)
+  # (the name as it is written must stand in the text at all, which is
+  # searched for much faster than with what may stand around it)
+  search <- function() grepl(x, code_text, fixed = TRUE) &&
+    grepl(paste0("(?<![a-z0-9_.])", .regex_escape(x), "(?![a-z0-9_])"), code_text, perl = TRUE)
   # without an index (the names could not be collected), or without a name
-  if (is.null(index) || is.na(x) || !nzchar(x)) return(search())
-  if (grepl("^[a-z0-9_.]+$", x)) return(exists(x, envir = index$runs, inherits = FALSE))
+  if (is.null(index) || is.na(x) || !nzchar(x) || nchar(x, type = "bytes") > .code_name_max) return(search())
+  if (grepl("^[a-z0-9_.]+$", x) && nchar(x, type = "bytes") <= .code_name_max)
+    return(exists(x, envir = index$runs, inherits = FALSE))
+  # a name with other characters ("theta_mu[1]") stands in the text only
+  # where the part before its first other character ("theta_mu") stands
+  # there as a name of its own, which the index says without a search
+  first <- regmatches(x, regexpr("^[a-z0-9_.]+", x))
+  if (length(first) && nchar(first, type = "bytes") <= .code_name_max && nchar(first) < nchar(x) &&
+      !exists(first, envir = index$runs, inherits = FALSE)) return(FALSE)
   key <- paste0("name:", x)
   known <- index$asked[[key]]
   if (is.null(known)) {
@@ -706,29 +726,39 @@
 # rounded = ), each "column (how)" or NA.
 .stored_score_of <- function(X, Y, dec) {
   out <- c(exact = NA_character_, rounded = NA_character_)
-  ok <- which(stats::complete.cases(X))
+  ok <- if (is.matrix(X)) which(rowSums(is.na(X)) == 0) else which(stats::complete.cases(X))
   if (length(ok) < 20 || is.null(Y) || !ncol(Y)) return(out)
-  Xo <- X[ok, , drop = FALSE]; Yo <- Y[ok, , drop = FALSE]
+  Xo <- X[ok, , drop = FALSE]
   versions <- list(stored = Xo)
   rev <- tryCatch(.reversed_items(Xo), error = function(e) logical(0))
   if (length(rev) && any(rev)) {
     fl <- Xo; lim <- range(Xo); fl[, rev] <- sum(lim) - fl[, rev]; versions$reversed <- fl
   }
   head <- seq_len(min(50, length(ok)))
+  # Comparing every column of Y on these rows for each candidate set took
+  # most of the search's time in a wide table. A column that is the score
+  # may differ in at most 5% of the rows of `head`, so in one more row than
+  # that (`few`: 3 of 50) it agrees at least once: only the columns that do
+  # (within the widest tolerance) are compared on `head`, and on all rows.
+  few <- head[seq_len(min(length(head), floor(length(head) * .05 + 1e-9) + 1L))]
+  Yf <- Y[ok[few], , drop = FALSE]
   # a score rounded to whole numbers is too coarse to be evidence: rounding
   # counts only for columns stored with 1 to 4 decimals
   tol_r <- ifelse(is.na(dec) | dec == 0, .006, pmax(.006, 0.5 * 10^-dec + 1e-9))
   for (v in names(versions)) for (how in c("mean", "sum")) {
     t <- if (how == "mean") rowMeans(versions[[v]]) else rowSums(versions[[v]])
+    Df <- abs(Yf - t[few])
+    may <- which(colSums(Df <= rep(tol_r, each = nrow(Df)) & !is.na(Df)) >= 1)
+    if (!length(may)) next
+    Dh <- abs(Y[ok[head], may, drop = FALSE] - t[head])
     for (kind in c("exact", "rounded")) {
       if (!is.na(out[[kind]])) next
-      tol <- if (kind == "exact") rep(.006, ncol(Yo)) else tol_r
-      D <- abs(Yo[head, , drop = FALSE] - t[head])
-      pass <- which(colMeans(sweep(D, 2, tol, "<=") & !is.na(D)) >= .95)
+      tol <- if (kind == "exact") rep(.006, ncol(Y)) else tol_r
+      pass <- may[colMeans(Dh <= rep(tol[may], each = nrow(Dh)) & !is.na(Dh)) >= .95]
       for (j in pass) {
-        y <- Yo[, j]; k <- !is.na(y)
+        y <- Y[ok, j]; k <- !is.na(y)
         if (sum(k) >= 20 && mean(abs(y[k] - t[k]) <= tol[j]) >= .95) {
-          out[[kind]] <- sprintf("%s (%s%s%s)", colnames(Yo)[j], how,
+          out[[kind]] <- sprintf("%s (%s%s%s)", colnames(Y)[j], how,
                                  if (v == "reversed") ", reversed" else "",
                                  if (kind == "rounded") paste0(", ", dec[j], " decimals") else "")
           break

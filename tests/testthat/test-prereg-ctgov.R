@@ -417,3 +417,39 @@ test_that("a registry's file is read from the next address when the first fails"
   withr::local_options(metacheck.snapshot.url = c(partial, withr::local_tempdir()))
   expect_equal(metacheck:::.prereg_snapshot_online("ctgov", "NCT99999901", identity, "id"), list())
 })
+
+test_that("a local snapshot in Parquet is read in part", {
+  skip_if_not_installed("arrow")
+  dir <- withr::local_tempdir()
+  dir.create(file.path(dir, "ctgov"))
+  fields <- metacheck:::.prereg_registry_fields("ctgov")
+  study <- function(id, title) {
+    x <- metacheck:::.prereg_timing(metacheck:::.prereg_record_row(list(protocolSection = list(
+      identificationModule = list(nctId = id, briefTitle = title),
+      statusModule = list(studyFirstSubmitDate = "2020-01-05",
+                          startDateStruct = list(date = "2020-02-01", type = "ACTUAL")))), fields))
+    x$url <- paste0("https://clinicaltrials.gov/study/", id)
+    x$snapshot_date <- "2026-12-17"
+    x
+  }
+  snap <- rbind(study("NCT99999901", "A snapshot trial"), study("NCT99999904", "Another"),
+                study("NCT99999905", "A third"))
+  saveRDS(snap, file.path(dir, "ctgov", "ctgov.rds"))
+  withr::local_options(metacheck.snapshot.dir = dir, metacheck.snapshot.url = FALSE)
+  local_mocked_bindings(.ctgov_fetch = function(ids) list(), .package = "metacheck")
+  metacheck:::.prereg_session_clear()
+  from_rds <- ctgov_info(c("NCT99999905", "NCT99999901", "NCT99999902"))
+
+  arrow::write_parquet(snap, file.path(dir, "ctgov", "ctgov.parquet"))
+  metacheck:::.prereg_session_clear()
+  # only the rows asked for are read, and the R file is not
+  local_mocked_bindings(readRDS = function(...) stop("the R file was read"), .package = "base")
+  got <- metacheck:::.prereg_snapshot("ctgov", identity, c("NCT99999905", "NCT99999902"))
+  expect_equal(got$id, "NCT99999905")
+  expect_equal(nrow(metacheck:::.prereg_snapshot("ctgov", identity, "NCT99999902")), 0)
+  expect_equal(nrow(metacheck:::.prereg_snapshot("ctgov", identity)), 3)
+  metacheck:::.prereg_session_clear()
+  from_parquet <- ctgov_info(c("NCT99999905", "NCT99999901", "NCT99999902"))
+  expect_equal(from_parquet, from_rds)
+  expect_equal(from_parquet$title[1:2], c("A third", "A snapshot trial"))
+})

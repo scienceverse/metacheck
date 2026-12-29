@@ -64,8 +64,10 @@
   # checks run as before, without the paper
   args <- list(repo_check = list(local_path = path, local_only = TRUE),
                data_check = list(local_only = TRUE, describe_only = TRUE),
+               # (the tasks of the RO-Crate are found by repo_file_metadata()
+               # itself, in every file of the folder: not here a second time)
                codebook_check = list(local_only = TRUE, extract_scales = isTRUE(scales),
-                                     deposit_files = deposit_files))
+                                     extract_tasks = FALSE, deposit_files = deposit_files))
   tryCatch(report_module_run(if (isTRUE(scales)) paper %||% test_paper() else test_paper(),
                              names(args), args = args),
            error = function(e) list())
@@ -645,7 +647,13 @@
   # a LICENSE at the top of the whole folder, when nothing else is known
   if (!length(out) && any(at_top & depth == 0))
     out <- list(list(`@id` = ids[at_top & depth == 0][1]))
-  out <- unique(out)
+  # one licence that two platforms spell differently (GitHub's "MIT" and
+  # Zenodo's "mit-license", "CC-BY-4.0" and "cc-by-4.0") is written once,
+  # as it was found first: names are compared in small letters, without a
+  # last word "license" and without spaces, dashes and underscores
+  same <- function(x) if (is.character(x))
+    gsub("[ _-]", "", sub("[ _-]*licen[cs]e$", "", tolower(x))) else x
+  out <- out[!duplicated(lapply(out, same))]
   if (!length(out)) .FAIR_repo_unknown else if (length(out) == 1) out[[1]] else out
 }
 
@@ -666,11 +674,14 @@
 # (metacheck:repositoriesIncomplete) and the files that were not downloaded
 # (metacheck:filesNotDownloaded), each with the reason. `failed` names the
 # checks that failed (metacheck:checksFailed), so that what they would have
-# described is not taken to be absent. Returns the path of the file.
+# described is not taken to be absent. `paper_tasks` are the tasks the paper
+# names (.task_paper_tasks(), or NULL when the tasks were not looked for):
+# the study as a whole lists them (metacheck:tasksNamedInPaper), also the
+# ones that no file could be tied to. Returns the path of the file.
 .repo_metadata_write <- function(output_dir, name, url, files, variables, rows, licence,
                                  paper = NULL, funding = NULL, scales = list(),
                                  unassigned = list(), downloads = NULL, failed = character(0),
-                                 tasks = list()) {
+                                 tasks = list(), paper_tasks = NULL) {
   ids <- .repo_metadata_id(files$path)
   vars <- .rocrate_variables(variables)
   sc <- .rocrate_scales(scales, unassigned, vars, taken = ids)
@@ -754,6 +765,7 @@
         url = downloads$missing$repo_url[i],
         `metacheck:reason` = downloads$missing$reason[i])),
     `metacheck:checksFailed` = if (length(failed)) as.list(sort(unique(failed))),
+    `metacheck:tasksNamedInPaper` = .rocrate_paper_tasks(paper_tasks),
     variableMeasured = if (length(vars$ids)) ref(vars$ids),
     about         = c(study$about, ref(vapply(pl$credit, `[[`, character(1), "@id")))))
   crate <- list(
@@ -1003,6 +1015,13 @@ repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents
   if (!is.null(results) && !(is.list(results) && any(c("repo_check", "data_check") %in% names(results))))
     stop("`results` must be the results of repo_check and data_check, as report_module_run() returns them",
          call. = FALSE)
+  # one session for the checks and the search for tasks, so that the tasks
+  # are found in the tables the data checks read, where they read them in
+  # full (.task_read_table()), and those files are not read twice
+  if (isTRUE(tasks) && isTRUE(checks)) {
+    session_owned <- .session_enter()
+    on.exit(.session_exit(session_owned), add = TRUE)
+  }
   step <- function(what, expr) {
     t0 <- Sys.time()
     out <- expr
@@ -1207,6 +1226,9 @@ repo_file_metadata <- function(repo_dir = NULL, output_dir, url = NULL, contents
                                unassigned = unlist(lapply(found, `[[`, "unassigned"), recursive = FALSE) %||% list(),
                                downloads = downloads,
                                tasks = part("tasks") %||% list(),
+                               # (only when the tasks were looked for)
+                               paper_tasks = if (!is.null(part("tasks")) && .is_paper(paper))
+                                 tryCatch(.task_paper_tasks(paper), error = function(e) NULL),
                                failed = Filter(function(check)
                                  any(vapply(part(check) %||% list(), function(k) isTRUE(k$failed), logical(1))),
                                  c("repo_check", "data_check", "codebook_check")))

@@ -79,7 +79,9 @@
 #' @export
 #'
 #' @examples
+#' \dontrun{
 #' retractionwatch() |> head()
+#' }
 retractionwatch <- function() {
   .rw_index()$df
 }

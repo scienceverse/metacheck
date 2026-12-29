@@ -59,14 +59,18 @@ test_that(".osf_headers", {
   withr::local_envvar(OSF_PAT = "")
   obs <- .osf_headers(req)
   expect_s3_class(obs, "httr2_request")
-  expect_equal(obs$headers$`User-Agent`, "metacheck")
+  # no User-Agent of our own: the OSF refuses one with "metacheck" in it
+  expect_null(obs$headers$`User-Agent`)
+  expect_equal(obs$headers$Accept, "application/vnd.api+json")
   expect_null(obs$headers$`Authorization`)
 
   # PAT set to fake PAT
   withr::local_envvar(OSF_PAT = "NOPTAREALPAT")
   obs <- .osf_headers(req)
   expect_s3_class(obs, "httr2_request")
-  expect_equal(obs$headers$`User-Agent`, "metacheck")
+  # no User-Agent of our own: the OSF refuses one with "metacheck" in it
+  expect_null(obs$headers$`User-Agent`)
+  expect_equal(obs$headers$Accept, "application/vnd.api+json")
   x <- obs$headers$`Authorization`
   expect_equal(typeof(x), "weakref")
 }, "mock")
@@ -447,6 +451,43 @@ test_that(".osf_parse_response keeps the reason a lookup failed (#501)", {
   expect_false(metacheck:::.repo_info_ok(r))
   # a private project is not a failure
   expect_equal(parse(403)$osf_type, "private")
+})
+
+test_that("a request the OSF blocked is not reported as private", {
+  json <- function(status, body) httr2::response(
+    status_code = status, body = charToRaw(body),
+    headers = list(`Content-Type` = "application/json"))
+  # the answers as the OSF gave them on 2026-12-25
+  blocked <- json(403, '{"code":"403","message":"Forbidden","RequestId":"d5702c12c0d854a1928b63c928c9549e"}')
+  no_key <- json(401, '{"errors":[{"detail":"Authentication credentials were not provided."}],"meta":{"version":"2.0"}}')
+  bad_key <- json(401, '{"errors":[{"detail":"User provided an invalid OAuth2 access token"}],"meta":{"version":"2.0"}}')
+  private <- json(403, '{"errors":[{"detail":"You do not have permission to perform this action."}]}')
+  expect_true(metacheck:::.osf_blocked(blocked))
+  expect_false(metacheck:::.osf_blocked(no_key))
+  expect_false(metacheck:::.osf_blocked(bad_key))
+  expect_false(metacheck:::.osf_blocked(private))
+  expect_false(metacheck:::.osf_blocked(httr2::response(status_code = 403)))
+  expect_false(metacheck:::.osf_blocked(json(200, '{"code":"x"}')))
+  expect_false(metacheck:::.osf_blocked(simpleError("no answer")))
+  expect_false(metacheck:::.osf_blocked(NULL))
+
+  expect_warning(r <- metacheck:::.osf_parse_response(blocked, osf_id = "us4mb"),
+                 "blocked the request")
+  expect_equal(r$osf_type, "error")
+  # "did not answer", so that the report sites check the paper again later
+  expect_match(r$error, "did not answer")
+  expect_false(metacheck:::.repo_info_ok(r))
+  expect_equal(metacheck:::.osf_parse_response(private, osf_id = "abcde")$osf_type, "private")
+
+  # a blocked folder listing failed; a refused one is private
+  withr::local_envvar(OSF_PAT = "")
+  withr::local_options(metacheck.osf.delay = 0)
+  httr2::local_mocked_responses(function(req) blocked)
+  expect_equal(attr(metacheck:::osf_get_all_pages("https://api.osf.io/v2/nodes/us4mb/files/"), "osf_error"),
+               "request_failed")
+  httr2::local_mocked_responses(function(req) private)
+  expect_equal(attr(metacheck:::osf_get_all_pages("https://api.osf.io/v2/nodes/us4mb/files/"), "osf_error"),
+               "forbidden")
 })
 
 test_that("a refused OSF request is not reported as not found, and a file is asked for without contributors (#672)", {

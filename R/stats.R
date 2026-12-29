@@ -37,7 +37,10 @@ stats <- function(text, ...) {
   pb <- pb(n, "Checking stats [:bar] :current/:total :elapsedfull")
 
   subchecks <- lapply(seq_along(text$text), \(i) {
-    subtext <- text$text[[i]]
+    # statcheck stops at an exponent with a true minus ("p = 6.46e\u22123"), and
+    # every other result of the sentence was lost with it
+    subtext <- gsub("(?<=\\d)\\s?([eE])\\s?[\u2212\u2013\u2010\u2011]\\s?(?=\\d)", "\\1-",
+                    text$text[[i]], perl = TRUE)
 
     # statcheck uses cat() to output messages :(
     # A warning is muffled, not caught: catching it returned nothing for

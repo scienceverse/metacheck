@@ -13,6 +13,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      # RSQLite sometimes arrives as source code instead of ready-made, and pak
+      # then stopped because cpp11, needed to build it, was not in its plan
+      PKG_INCLUDE_LINKINGTO: 'TRUE'
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       # run every test, not only the quick ones (tests/testthat/helper.R)
       METACHECK_FULL_TESTS: "true"

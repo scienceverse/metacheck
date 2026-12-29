@@ -19,6 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      # RSQLite sometimes arrives as source code instead of ready-made, and pak
+      # then stopped because cpp11, needed to build it, was not in its plan
+      PKG_INCLUDE_LINKINGTO: 'TRUE'
     permissions:
       contents: read
     steps:
@@ -35,8 +38,11 @@ jobs:
           extra-packages: any::pkgdown, any::tidyverse, local::.
           needs: website
 
+      # examples = FALSE: the help pages show the examples without their output.
+      # Running them asked about 40 web services for information and downloaded
+      # files from the OSF, ResearchBox and others at every merge into main.
       - name: Build site
-        run: pkgdown::build_site_github_pages(new_process = FALSE, install = FALSE)
+        run: pkgdown::build_site_github_pages(new_process = FALSE, install = FALSE, examples = FALSE)
         shell: Rscript {0}
 
       - name: Upload site

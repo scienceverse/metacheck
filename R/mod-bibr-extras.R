@@ -224,6 +224,29 @@
   )
 }
 
+# Read a single string from an info or match row, or a nested funder entry.
+.bibr_info_field <- function(info, field, i = 1L) {
+  val <- .field(info, field)
+  if (is.data.frame(info) && length(val) >= i) val <- val[[i]]
+  if (!is.character(val) || length(val) != 1L || is.na(val)) return(NA_character_)
+  val <- trimws(gsub("[[:space:]]+", " ", val))
+  if (nzchar(val)) val else NA_character_
+}
+
+# bibr scores a successful lookup of the paper's own DOI as 1, even if the
+# returned DOI differs. Check both identifiers (#861). The 0.99 floor also
+# admits the same-DOI examples in bibr's 12 and 13 schema fixtures.
+.bibr_info_matches <- function(p) {
+  im <- .field(p, "info_match")
+  score <- .field(im, "score")
+  if (!is.data.frame(im) || !nrow(im) || !is.numeric(score) ||
+      !is.character(im[["doi"]])) return(data.frame())
+  paper_doi <- .bibr_info_field(.field(p, "info"), "doi")
+  same_doi <- .bibr12_doi(im$doi) == .bibr12_doi(paper_doi)
+  keep <- which(same_doi & score >= 0.99 & score <= 1)
+  im[keep[order(score[keep], decreasing = TRUE)], , drop = FALSE]
+}
+
 # ---- license_check helpers --------------------------------------------------
 
 .license_open_prefixes <- c("CC-BY", "CC-BY-SA", "CC0", "PDDL", "ODC-BY")
@@ -293,19 +316,11 @@
   "other"
 }
 
-.license_info_field <- function(p, field) {
-  info <- .field(p, "info")
-  if (!is.data.frame(info) || !nrow(info) || !(field %in% names(info))) return(NA_character_)
-  val <- info[[field]][[1L]]
-  if (is.na(val) || !is.character(val)) return(NA_character_)
-  val <- trimws(gsub("[[:space:]]+", " ", val))
-  if (nzchar(val)) val else NA_character_
-}
-
 .license_paper_row <- function(p) {
-  url <- .license_info_field(p, "license_url")
-  text <- .license_info_field(p, "license")
-  spdx <- .license_info_field(p, "license_spdx")
+  info <- .field(p, "info")
+  url <- .bibr_info_field(info, "license_url")
+  text <- .bibr_info_field(info, "license")
+  spdx <- .bibr_info_field(info, "license_spdx")
   if (is.na(spdx)) {
     for (cand in c(url, text)) {
       if (!is.na(cand)) {
@@ -316,37 +331,10 @@
   }
   found_by <- "bibr"
   statement <- if (!is.na(text)) text else if (!is.na(url)) url else spdx
-  # Fallback to bibr's info_match (Crossref / OpenAlex license metadata) before
-  # scanning body text.
-  if (is.na(spdx)) {
-    im <- .field(p, "info_match")
-    if (is.data.frame(im) && nrow(im)) {
-      for (i in seq_len(nrow(im))) {
-        im_spdx <- if ("license_spdx" %in% names(im)) im$license_spdx[[i]] else NA_character_
-        im_url <- if ("license_url" %in% names(im)) im$license_url[[i]] else NA_character_
-        if (!is.na(im_spdx) && is.character(im_spdx) && nzchar(trimws(im_spdx))) {
-          spdx <- trimws(im_spdx)
-          if (is.na(url) && !is.na(im_url) && is.character(im_url) && nzchar(trimws(im_url))) {
-            url <- trimws(im_url)
-          }
-          statement <- if (!is.na(url)) url else spdx
-          break
-        }
-        if (!is.na(im_url) && is.character(im_url) && nzchar(trimws(im_url))) {
-          got <- .license_from_text(trimws(im_url))
-          if (!is.na(got)) {
-            spdx <- got
-            if (is.na(url)) url <- trimws(im_url)
-            statement <- url
-            break
-          }
-        }
-      }
-    }
-  }
   if (is.na(spdx)) {
     found_by <- NA_character_
     statement <- NA_character_
+    url <- NA_character_
     sents <- tryCatch(text_search(p)$text, error = \(e) character(0))
     sents <- as.character(sents[!is.na(sents)])
     mention <- grepl("creative ?commons|\\bCC[- ]?(?:BY|0)\\b|all rights reserved",
@@ -359,6 +347,21 @@
         statement <- s
         break
       }
+    }
+  }
+  # A preprint can have a different license from the version of record.
+  # Even "all rights reserved" in the document takes precedence.
+  if (is.na(spdx)) {
+    im <- .bibr_info_matches(p)
+    for (i in seq_len(nrow(im))) {
+      matched_url <- .bibr_info_field(im, "license_url", i)
+      spdx <- .bibr_info_field(im, "license_spdx", i)
+      if (is.na(spdx)) spdx <- .license_from_text(matched_url)
+      if (is.na(spdx)) next
+      url <- matched_url
+      statement <- if (!is.na(url)) url else spdx
+      found_by <- "match"
+      break
     }
   }
   if (identical(spdx, "all-rights-reserved")) spdx <- NA_character_
@@ -388,29 +391,48 @@
   summary_table <- dplyr::tibble(
     paper_id = every$paper_id,
     license = every$license,
-    open = ifelse(is.na(every$license_kind), NA, every$license_kind == "open")
+    open = ifelse(is.na(every$license_kind), NA, every$license_kind == "open"),
+    found_by = every$found_by
   )
 
   report <- ""
   if (length(papers) > 1L) {
     tl <- if (nrow(table)) "info" else "na"
-    n_open <- sum(summary_table$open %in% TRUE)
-    summary_text <- sprintf(
-      "%d of %d papers have an open license; %d have no license that could be found.",
-      n_open, length(papers), length(papers) - nrow(table)
-    )
+    matched <- summary_table$found_by %in% "match"
+    n_open <- sum(summary_table$open %in% TRUE & !matched)
+    n_matched <- sum(matched)
+    n_missing <- length(papers) - nrow(table)
+    if (n_matched) {
+      summary_text <- sprintf(
+        paste0("An open license was found in %d of %d papers. For %d paper%s, only a matched record ",
+               "gives a license, which may differ from the document's license."),
+        n_open, length(papers), n_matched, plural(n_matched))
+      if (n_missing) {
+        summary_text <- paste(summary_text, sprintf(
+          "No license was found for %d paper%s.", n_missing, plural(n_missing)))
+      }
+      report <- summary_text
+    } else {
+      summary_text <- sprintf(
+        "%d of %d papers have an open license; %d have no license that could be found.",
+        n_open, length(papers), n_missing
+      )
+    }
   } else if (!nrow(table)) {
     tl <- "na"
     summary_text <- "No license was found."
   } else {
     name <- if (!is.na(table$license[[1L]])) table$license[[1L]] else "All rights reserved"
     kind <- table$license_kind[[1L]]
-    if (identical(kind, "open")) {
-      tl <- "green"
+    tl <- if (identical(kind, "open")) "green" else "yellow"
+    if (identical(table$found_by[[1L]], "match")) {
+      tl <- "info"
+      summary_text <- sprintf("The matched record lists %s. The checked document may have a different license.", name)
+      report <- summary_text
+    } else if (identical(kind, "open")) {
       summary_text <- sprintf("The paper has an open license: %s.", name)
       report <- summary_text
     } else if (identical(kind, "restricted")) {
-      tl <- "yellow"
       summary_text <- sprintf("The paper's license restricts reuse: %s.", name)
       report <- paste0(
         summary_text,
@@ -419,7 +441,6 @@
         "reviews and text mining; consider CC BY."
       )
     } else {
-      tl <- "yellow"
       summary_text <- sprintf("The paper's license is not a Creative Commons one: %s.", name)
       report <- summary_text
     }

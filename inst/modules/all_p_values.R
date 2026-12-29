@@ -10,7 +10,7 @@
 #'
 #' A p-value written with a minus (e.g., 'p = -.13'), which no p-value can be, is listed too.
 #'
-#' This module only checks p-values reported in the running text of the manuscript. It cannot (yet) process p-values reported only in tables.
+#' This module checks the p-values in the running text of the manuscript and in the cells of its tables: a p-value written out in a cell, and the values in a column whose heading names a p-value. Tables for which no caption was found are skipped.
 #'
 #' @keywords results
 #'
@@ -44,7 +44,7 @@ all_p_values <- function(paper, llm = llm_use()) {
   cols <- c("text", "expanded")
   report_table <- text_expand(p, paper)[, cols]
   names(report_table) <- c("Text", "Sentence")
-  report_table_code <- scroll_table(report_table, colwidths = c("5em", NA))
+  report_table_code <- scroll_table(report_table, colwidths = c("5em", NA), maxchars = 1000)
   explan <- "This will catch most comparators like =<>~≈≠≤≥≪≫ and most versions of scientific notation like 5.0 x 10^-2, 5.0e-2, 5E-2 or 10^-15, and a p with a correction name such as pFWE or p adj. If you find any formats that are not correctly handled by this function, please contact debruine@gmail.com."
   report <- c(report_table_code, explan)
 

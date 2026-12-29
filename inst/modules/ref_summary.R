@@ -138,6 +138,7 @@ ref_summary <- function(paper, ..., llm = llm_use()) {
                names(table), value = TRUE)
   cols <- c("text", cols)
   report_table <- table[, cols]
+  report_table$text <- .ref_shown(table$text, table, paper)
   colwidths <- c(0.75, rep(NA, length(cols) - 1))
   report <- c(
     "See the specific reports above for details.",

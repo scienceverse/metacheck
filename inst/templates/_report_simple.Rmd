@@ -1,5 +1,5 @@
 ---
-title: MetaCheck Report
+title: Metacheck Report
 subtitle: "%s"
 output:
   html_document:
@@ -290,9 +290,9 @@ output:
 
 <div class="mc-banner">
 <div class="mc-banner-inner">
-<img src="{{LOGO_DATA_URI}}" alt="MetaCheck logo">
+<img src="{{LOGO_DATA_URI}}" alt="Metacheck logo">
 <div>
-<h1 class="title">MetaCheck Report</h1>
+<h1 class="title">Metacheck Report</h1>
 <p class="subtitle">%s</p>
 </div>
 </div>
@@ -302,7 +302,7 @@ output:
 <div class="mc-page">
 
 ::: {#info}
-[MetaCheck](http://www.scienceverse.org/metacheck) version %s \
+[Metacheck](http://www.scienceverse.org/metacheck) version %s \
 Report Created: %s \
 %s <!-- doi, if exists -->
 :::

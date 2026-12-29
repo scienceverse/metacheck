@@ -396,8 +396,8 @@ dataone_info <- function(dataone_url, id_col = 1, pb = NULL, cache = FALSE) {
   }
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    warning(pid, " could not be found on ", host, call. = FALSE)
-    obj$error <- "unfound"
+    obj$error <- .unread_reason(resp)
+    .unread_warning(pid, obj$error, host)
     return(obj)
   }
 

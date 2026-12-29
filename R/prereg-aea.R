@@ -14,7 +14,9 @@
   doc <- .prereg_get_html(paste0("https://www.socialscienceregistry.org/trials/", num), "the AEA RCT Registry")
   if (is.character(doc)) return(doc)
   if (!length(xml2::xml_find_all(doc, "//div[@class='field-label'][normalize-space()='RCT ID']")))
-    return("not found on the AEA RCT Registry")
+    # a number it does not have leads to the home page, with or without the
+    # words "Trial not found." (checked 2026-12-28)
+    return(.prereg_no_record(doc, "the AEA RCT Registry", "Trial not found|currently lists\\s+[0-9,]+\\s+studies"))
   doc
 }
 

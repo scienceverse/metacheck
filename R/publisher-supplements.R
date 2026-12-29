@@ -198,7 +198,7 @@ supplement_files <- function(paper, lookup = TRUE, cache = FALSE) {
   pmcid <- tryCatch({
     hit <- .mc_request("https://www.ebi.ac.uk/europepmc/webservices/rest/search") |>
       httr2::req_url_query(query = paste0("DOI:", dQuote(doi, FALSE)), format = "json", resultType = "core") |>
-      httr2::req_error(is_error = function(resp) FALSE) |>
+      # an error status stops here, so that it is not kept as "no files"
       httr2::req_perform() |>
       httr2::resp_body_json()
     r <- Filter(function(x) identical(tolower(x$doi %||% ""), tolower(doi)) && !is.null(x$pmcid) &&

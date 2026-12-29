@@ -93,6 +93,17 @@
 #'   fallback for unmatched blocks), and report them in a "Scales"/"Tasks"
 #'   section. This part of the module is experimental and has not been
 #'   validated, so it defaults to FALSE; set TRUE to opt in.
+#' @param extract_tasks if TRUE, also find the experimental tasks in the
+#'   trial-level data files (one row per trial, with a response time or an
+#'   accuracy column), as [repo_file_metadata()] does for the RO-Crate, name
+#'   them from the names of their files and from the paper, and report them
+#'   in the "Tasks" section with feedback on how the files are named: files
+#'   that do not say which task they hold, files of one folder that their
+#'   names keep apart, files with the same trials as another, and files in
+#'   which only a column tells tasks apart. Only the files that `data_check`
+#'   has on disk are read, so the report gives no numbers of participants or
+#'   trials. Experimental and not validated, as `extract_scales`, whose value
+#'   is the default.
 #' @param scale_method how the groups of columns that are scales are chosen
 #'   (only relevant when `extract_scales = TRUE`): "rule" (the default) judges
 #'   every set of columns that the names, answers, labels, scripts, jamovi
@@ -135,6 +146,7 @@
 #' @returns a list
 codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
                            extract_scales = FALSE,
+                           extract_tasks = extract_scales,
                            scale_method = c("rule", "groups"),
                            codebook_max_calls = 40L,
                            model = llm_model(),
@@ -458,6 +470,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   n_scale_selfgen    <- 0L
   n_tasks_found      <- 0L     # behavioural tasks named from the data
   n_task_files       <- 0L     # files whose columns look task-like (rt/accuracy)
+  trial_tasks        <- list() # the tasks in the trial-level files (.task_check_find())
   scale_groups       <- NULL   # per-group inventory (for OSD + report)
   tasks_paper_only   <- character(0)
   n_tasks_paper_only <- 0L
@@ -481,7 +494,27 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # Rating answers stored as text with their numbers ("1 (Not at all)") are
   # read as those numbers by the scale stages (.scale_numbers_from_answers());
   # scale_columns_df is data_check's table with the statistics of the numbers.
-  scale_input <- if (have_previews) .scale_numbers_from_answers(previews, columns_df) else
+  # The tasks in the files of trials themselves (extract_tasks) are found
+  # first: read in full and put together over files, as for the RO-Crate. A
+  # file they hold is theirs, and the scale stages and the matcher of column
+  # names (Stage 2b), which see one file at a time, read only the other
+  # tables (trial_keys: the tables of the trial files among the previews).
+  # A table of trials with 3 or more columns of rating answers (data_check's
+  # concept "likert") stays in the search for scales: a study that asked its
+  # participants the same questions many times (experience sampling) has a
+  # row per occasion with a response time, and held 86 scales in the files
+  # of PsyArXiv preprint svx6u_v1.
+  if (isTRUE(extract_tasks))
+    trial_tasks <- tryCatch(.task_check_find(structure_df, paper), error = function(e) list())
+  trial_keys <- .task_check_tables(trial_tasks, structure_df, names(previews))
+  if (length(trial_keys) && is.data.frame(columns_df) && all(c("source_file", "concept") %in% names(columns_df))) {
+    n_rating <- table(columns_df$source_file[columns_df$concept %in% "likert"])
+    trial_keys <- setdiff(trial_keys, names(n_rating)[n_rating >= 3])
+  }
+  not_trials <- function(d) d[!d$source_file %in% trial_keys, , drop = FALSE]
+  scale_input <- if (have_previews)
+    .scale_numbers_from_answers(previews[!names(previews) %in% trial_keys],
+                                if (is.data.frame(columns_df)) not_trials(columns_df) else columns_df) else
     list(previews = previews, columns = columns_df)
   scale_columns_df <- scale_input$columns
   scale_previews <- if (have_previews) .drop_derived_columns(scale_input$previews, columns_df) else previews
@@ -537,6 +570,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   # see it. Deliberately after Stage 2: apply_scale() never overwrites a name an
   # earlier stage set, so a file holding both a questionnaire and a task keeps
   # the questionnaire's naming for its Likert columns.
+  # It names tasks only in the tables that are not files of trials (a table
+  # with one column per condition, "stroop_rt_congruent"), see trial_keys.
   if (have_previews) {
     tkr <- .identify_tasks_rules(scale_previews, labels_df, paper)
     if (nrow(tkr) > 0) {
@@ -545,6 +580,7 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     }
     n_task_files <- attr(tkr, "n_detected") %||% 0L
   }
+  n_task_files <- n_task_files + length(unique(sub(" \\[[^]]*\\]$", "", trial_keys)))
 
   # Stage 3: LLM self-generated fallback.
   # BLOCKED: the LLM steps that find scales do not add enough to run them
@@ -728,9 +764,10 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     # a file we could not read, and not finding a task in the data is common.
     # (in the spelling the names in the data were given above)
     tasks_in_paper <- unique(.scale_standard_names(.scan_paper_for_tasks(paper)))
-    tasks_in_data  <- unique(labels_df$scale[named &
-                       labels_df$scale_source %in% "task_matched"])
-    tasks_paper_only <- setdiff(tasks_in_paper, tasks_in_data)
+    tasks_in_data  <- unique(c(labels_df$scale[named & labels_df$scale_source %in% "task_matched"],
+                               .scale_standard_names(unlist(lapply(trial_tasks, function(t)
+                                 c(t$standard_name, t$name_in_paper))))))
+    tasks_paper_only <- tasks_in_paper[!tolower(tasks_in_paper) %in% tolower(tasks_in_data)]
     n_tasks_paper_only <- length(tasks_paper_only)
   }
 
@@ -1171,8 +1208,8 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     # Reported separately from scales because the evidence is different: a task is
     # recognised from rt/accuracy columns rather than a Likert block, and a task
     # named in the paper with no data behind it is a routine, reportable state
-    # rather than a fault.
-    if (n_task_files > 0 || n_tasks_paper_only > 0) {
+    # rather than a fault. (With extract_tasks the tasks are reported below.)
+    if (!isTRUE(extract_tasks) && (n_task_files > 0 || n_tasks_paper_only > 0)) {
       task_lines <- character(0)
       if (n_task_files > 0)
         task_lines <- c(task_lines, sprintf(
@@ -1196,6 +1233,25 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
       if (length(task_lines))
         report <- c(report, "#### Tasks", task_lines)
     }
+  }
+
+  # The tasks in the trial-level files (extract_tasks), with the feedback on
+  # the names of their files (.task_check_report()), the tasks that the
+  # names of columns give in the other data files, and the tasks the paper
+  # names without data. Gathered apart (task_lines) and returned as
+  # `task_report` for the scale_check module, as the scales are.
+  task_lines <- character(0)
+  task_found <- .task_check_report(list())
+  if (isTRUE(extract_tasks)) {
+    task_found <- .task_check_report(trial_tasks, tasks_paper_only)
+    task_lines <- task_found$lines
+    # (the tasks the names of columns give in the other tables are said only
+    # when the files of trials gave none: for one study the matcher of
+    # column names counted 600, one per file and name)
+    if (n_tasks_found > 0 && !length(trial_tasks))
+      task_lines <- c("#### Tasks", sprintf(
+        "The names of the columns in the data files name %d task%s.", n_tasks_found, plural(n_tasks_found)))
+    if (isTRUE(scale_report)) report <- c(report, task_lines)
   }
 
   if (llm_use()) {
@@ -1257,6 +1313,10 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
   summary_table$task_files_n     <- n_task_files
   summary_table$task_named_n     <- n_tasks_found
   summary_table$task_paper_only_n <- n_tasks_paper_only
+  # the tasks in the trial-level files, and those of them that their files do
+  # not name (per run, as the counts above)
+  summary_table$trial_tasks_n <- length(trial_tasks)
+  summary_table$trial_tasks_unnamed_n <- sum(!task_found$table$named)
 
   list(
     table = labels_df,
@@ -1275,11 +1335,20 @@ codebook_check <- function(paper, local_path = NULL, local_only = FALSE,
     scale_unassigned = scale_unassigned,
     # for the scale_check module: the files with the columns of a task
     task_files_n = n_task_files,
+    # the tasks in the trial-level files (extract_tasks): one row per task,
+    # the findings on the names of their files, what the report says about
+    # them, and how many findings the authors can act on
+    tasks_extracted = isTRUE(extract_tasks),
+    tasks = task_found$table,
+    task_feedback = task_found$feedback,
+    task_report = task_lines,
+    task_problems_n = task_found$problems,
     summary_table = summary_table,
     na_replace = c(column_n = 0, matched_n = 0, unmatched_n = 0, clean_n = 0,
                    conflicted_n = 0, codebook_var_n = 0, unused_var_n = 0,
                    scale_blocks_n = 0, scale_named_n = 0, scale_unnamed_n = 0,
-                   task_files_n = 0, task_named_n = 0, task_paper_only_n = 0),
+                   task_files_n = 0, task_named_n = 0, task_paper_only_n = 0,
+                   trial_tasks_n = 0, trial_tasks_unnamed_n = 0),
     traffic_light = tl,
     report = report,
     summary_text = summary_text

@@ -8,11 +8,13 @@
 #' @export
 #'
 #' @examples
+#' \dontrun{
 #' doi <- c(
 #'   "10.1038/s41598-025-24662-9",
 #'   "10.1177/0146167211398138"
 #' )
 #' pubpeer_comments(doi)
+#' }
 pubpeer_comments <- function(doi) {
   url <- "https://pubpeer.com/v3/publications?devkey=PubPeerZotero"
   doi_na <- doi[!is.na(doi)]
@@ -29,7 +31,7 @@ pubpeer_comments <- function(doi) {
     .mc_request(url) |>
       httr2::req_headers(`Content-Type` = "application/json;charset=UTF-8") |>
       httr2::req_body_raw(body, type = "application/json;charset=UTF-8") |>
-      httr2::req_retry(max_tries = 3, retry_on_failure = TRUE,
+      .req_retry(max_tries = 3, retry_on_failure = TRUE,
                        is_transient = \(resp) httr2::resp_status(resp) %in%
                          c(408, 429, 500, 502, 503, 504),
                        backoff = \(i) 5 * i) |>

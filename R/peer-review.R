@@ -49,7 +49,7 @@ crossref_peer_reviews <- function(doi) {
       .mc_request(url) |>
         httr2::req_url_query(..., mailto = email()) |>
         httr2::req_error(is_error = function(resp) FALSE) |>
-        httr2::req_retry(max_tries = 3) |>
+        .req_retry(max_tries = 3) |>
         httr2::req_perform()
     }, error = function(e) NULL)
   }

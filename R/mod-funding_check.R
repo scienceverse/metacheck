@@ -100,39 +100,43 @@
     }
   }
 
-  # Fallback: when a paper has no rows in paper$funding, read funders from
-  # bibr's info_match$funder (Crossref / OpenAlex metadata match).
-  im <- tryCatch(paper_table(paper, "info_match"), error = \(e) NULL)
-  if (is.data.frame(im) && nrow(im) && all(c("paper_id", "funder") %in% names(im))) {
-    covered <- unique(out$paper_id)
-    im_rows <- list()
+  out
+}
+
+# For papers with no declaration, show funders from the best matched record
+# that names any. Keep them separate from the paper's own funders (#861).
+.funding_matched <- function(paper, show) {
+  empty <- data.frame(paper_id = character(), service = character(), score = numeric(),
+                      funder = character(), funder_doi = character())
+  empty$award_ids <- list()
+  if (!any(show)) return(empty)
+  # Compare each record with its own paper, without binding unrelated columns
+  # that may have different types across exports.
+  papers <- if (.is_paper_list(paper)) unclass(paper) else list(paper)
+  rows <- list()
+  for (k in which(show)) {
+    p <- papers[[k]]
+    im <- .bibr_info_matches(p)
+    if (!"funder" %in% names(im)) next
+    before <- length(rows)
     for (i in seq_len(nrow(im))) {
-      pid <- as.character(im$paper_id[[i]])
-      if (pid %in% covered) next
-      funders_i <- im$funder[[i]]
-      if (!is.list(funders_i) || !length(funders_i)) next
-      for (entry in funders_i) {
-        if (!is.list(entry)) next
-        nm <- as.character(entry$name %||% entry$funder %||% NA_character_)[[1L]]
-        if (is.na(nm) || !nzchar(trimws(nm))) next
-        fdoi <- as.character(entry$doi %||% entry$funder_doi %||% NA_character_)[[1L]]
-        if (!is.na(fdoi) && !nzchar(trimws(fdoi))) fdoi <- NA_character_
-        aw <- entry$award %||% entry$award_ids %||% character(0)
-        aw <- as.character(unlist(aw))
-        aw <- aw[!is.na(aw) & nzchar(trimws(aw))]
-        row <- data.frame(paper_id = pid, funder = trimws(nm), funder_doi = fdoi,
-                          stringsAsFactors = FALSE)
-        row$award_ids <- list(aw)
-        im_rows[[length(im_rows) + 1L]] <- row
+      for (entry in im$funder[[i]]) {
+        nm <- .bibr_info_field(entry, "name")
+        if (is.na(nm)) nm <- .bibr_info_field(entry, "funder")
+        if (is.na(nm)) next
+        doi <- .bibr_info_field(entry, "funder_doi")
+        if (is.na(doi)) doi <- .bibr_info_field(entry, "doi")
+        awards <- as.character(unlist(entry[["award_ids"]] %||% entry[["award"]]))
+        row <- data.frame(paper_id = p$paper_id, service = .bibr_info_field(im, "service", i),
+                          score = im$score[[i]], funder = nm, funder_doi = doi)
+        row$award_ids <- list(awards[!is.na(awards) & nzchar(trimws(awards))])
+        rows[[length(rows) + 1L]] <- row
       }
-      if (length(im_rows)) covered <- c(covered, pid)
-    }
-    if (length(im_rows)) {
-      out <- rbind(out, do.call(rbind, im_rows))
+      # Keep every named funder from just the first usable record.
+      if (length(rows) > before) break
     }
   }
-
-  out
+  if (length(rows)) do.call(rbind, rows) else empty
 }
 
 #' The funding statement an article declares

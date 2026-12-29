@@ -1,0 +1,56 @@
+{
+  "about": "What a program should read in ../valid/reader_contract.json, an invented paper written by bibr's own parser and exporter. The first row of a table's contents is its whole header and every other row is data; header_rows counts rows of html, not of contents. p_values lists the p-values in a table's cells row by row, and a cell that prints only a number counts as '='. A reference without a text row (its text_id is null) still belongs to the list. Citations are the xref rows whose xref_type is bib.",
+  "tables": [
+    {
+      "table_id": 1,
+      "label": "1",
+      "header": [
+        "Buttons",
+        "Daylight / M",
+        "Daylight / SD",
+        "Lamplight / M",
+        "Lamplight / SD",
+        "Comparison / t",
+        "Comparison / p"
+      ],
+      "data_rows": 3,
+      "p_values": [
+        {"comparison": "<", "value": 0.001},
+        {"comparison": "=", "value": 0.032},
+        {"comparison": "=", "value": 0.705}
+      ]
+    },
+    {
+      "table_id": 2,
+      "label": "2",
+      "header": ["Predictor", "b", "SE", "p"],
+      "data_rows": 2,
+      "p_values": [
+        {"comparison": "=", "value": 0.009},
+        {"comparison": "<", "value": 0.001}
+      ]
+    },
+    {
+      "table_id": 3,
+      "label": "3",
+      "header": ["Block", "Difference", "t", "p"],
+      "data_rows": 4,
+      "p_values": [
+        {"comparison": "=", "value": 0.021},
+        {"comparison": "=", "value": 0.048},
+        {"comparison": "=", "value": 0.139},
+        {"comparison": "=", "value": 0.259}
+      ]
+    }
+  ],
+  "text_p_values": [
+    {"comparison": "=", "value": 0.019}
+  ],
+  "references": [
+    {"bib_id": 1, "doi": "10.1234/jir.2019.011", "has_text_row": true},
+    {"bib_id": 2, "doi": "10.1234/jir.2021.040", "has_text_row": false},
+    {"bib_id": 3, "doi": null, "has_text_row": false}
+  ],
+  "cited_bib_ids": [1, 2],
+  "citations_without_reference": 0
+}

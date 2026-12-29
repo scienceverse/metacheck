@@ -204,8 +204,9 @@ test_that(".figshare_group_articles asks the project or the collection address, 
 
   local_mocked_bindings(.batch_query = function(urls, ...) list(NULL))
   expect_warning(ids <- .figshare_group_articles("collection", "9"),
-                 "Figshare collection 9 could not be found on api.figshare.com")
-  expect_equal(ids, character(0))
+                 "Figshare collection 9 could not be read: api.figshare.com did not answer")
+  expect_equal(as.character(ids), character(0))
+  expect_equal(attr(ids, "error"), "unreachable")
 }))
 
 test_that(".figshare_group_articles lists a real project's articles", {

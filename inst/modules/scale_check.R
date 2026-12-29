@@ -37,6 +37,19 @@
 #' scale), `scale_unassigned` (per data file, the rating columns in no
 #' scale) and `scale_groups_dropped` (sets of columns proposed and rejected).
 #'
+#' Under the scales, the module reports the experimental tasks that
+#' `codebook_check` found in the trial-level data files (its
+#' `extract_tasks`): the name of each task and where it comes from, its
+#' files, its response-time and accuracy columns and its phases, and
+#' feedback on the names of the files: files that do not say which task they
+#' hold, files of one folder that only their names keep apart (possibly one
+#' task), files with the same trials as another (raw and processed
+#' versions), and files in which only a column tells tasks or experiments
+#' apart. The first two make the result yellow. No numbers of participants
+#' or trials are given, as a report does not download every file of a task.
+#' The tasks are returned as `tasks` (one row per task) and `task_feedback`
+#' (one row per finding).
+#'
 #' <validation>This module has not been validated. All checks in the scale_check module have unknown error rates. Carefully evaluate the output of this module.</validation>
 #'
 #' @keywords results
@@ -72,6 +85,10 @@ scale_check <- function(paper, local_path = NULL, local_only = FALSE,
       scale_unassigned = get_prev_outputs("codebook_check", "scale_unassigned"),
       table = get_prev_outputs("codebook_check", "table"),
       task_files_n = get_prev_outputs("codebook_check", "task_files_n"),
+      tasks = get_prev_outputs("codebook_check", "tasks"),
+      task_feedback = get_prev_outputs("codebook_check", "task_feedback"),
+      task_report = get_prev_outputs("codebook_check", "task_report"),
+      task_problems_n = get_prev_outputs("codebook_check", "task_problems_n"),
       scale_groups_dropped = get_prev_outputs("codebook_check", "scale_groups_dropped"))
   } else {
     args <- list(paper, "codebook_check", local_only = local_only, extract_scales = TRUE,

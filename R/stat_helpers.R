@@ -326,6 +326,23 @@
   !nzchar(h) || grepl("^[0-9]+\\.?$|^-+$", h)
 }
 
+# The family (.stat_family()) of each column of a table, read from its header.
+# A header of several rows is one text, "title / name". The last part, the
+# column's own name, decides, as the wording of a title misled the patterns
+# ("Association with ..." was read as a CI). Where that name is no statistic,
+# a title that is nothing but the name of a p-value decides: "P-value" printed
+# over the columns "Cut", "Linear" and "Quad" (the contrasts of one test).
+.table_header_family <- function(header) {
+  parts <- strsplit(header, " / ", fixed = TRUE)
+  last <- vapply(parts, function(p) if (length(p)) p[[length(p)]] else "", character(1))
+  fam <- vapply(last, .stat_family, character(1), USE.NAMES = FALSE)
+  below_p <- vapply(parts, function(p) {
+    any(grepl("^(p|p[-. ]?values?|sig\\.?)$", trimws(tolower(p[-length(p)]))))
+  }, logical(1))
+  fam[is.na(fam) & below_p] <- "p"
+  fam
+}
+
 # ---- the decimal point of The Lancet ------------------------------------
 
 # A paper's text with a raised dot between two digits read as a decimal point:

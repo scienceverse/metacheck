@@ -18,7 +18,9 @@ project does not exist / is not reachable
 Get Short GitLab Project Path
 }
 \examples{
+\dontrun{
 gitlab_repo("gitlab-org/gitlab")
 gitlab_repo("https://gitlab.com/gitlab-org/gitlab/")
 gitlab_repo("https://gitlab.com/gitlab-org/gitlab.git")
+}
 }

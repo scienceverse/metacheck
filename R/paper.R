@@ -730,9 +730,11 @@ paper_id <- function(paper) {
 #'
 #' Return a table with fixed DOIs and reference text from a paper object or concatenate tables across a list of paper objects.
 #'
+#' Every reference in the paper's `bib` table is kept. The `text` is NA for a reference that is not linked to a row of the paper's text: a bibr export has no `text_id` for a reference that bibr could not match to the text.
+#'
 #' @param paper a paper or paperlist
 #'
-#' @return a merged table
+#' @return a table with the columns `paper_id`, `bib_id`, `doi` and `text`
 #' @export
 #'
 #' @examples
@@ -775,9 +777,14 @@ ref_table <- function(paper) {
       } else {
         txt_tbl <- paper_table(paper, "text", c("paper_id", "text_id", "text"))
       }
-      ref_text <- dplyr::inner_join(
+      # a left join keeps a reference that is not linked to the text (it has no
+      # text_id). An inner join dropped it, so its DOI was never checked, and a
+      # citation of it was reported as missing from the bibliography. A row of
+      # the text without a text_id is no reference's text: a join would match
+      # the two NAs
+      ref_text <- dplyr::left_join(
         bib_full[, intersect(c("paper_id", "bib_id", "text_id"), names(bib_full)), drop = FALSE],
-        txt_tbl,
+        txt_tbl[!is.na(txt_tbl$text_id), , drop = FALSE],
         by = c("paper_id", "text_id")
       ) |>
         dplyr::select(paper_id, bib_id, text)

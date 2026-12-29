@@ -8,7 +8,7 @@ report_repository(
   path,
   output_file = NULL,
   output_format = c("html", "qmd"),
-  report_type = c("full", "brief", "simple", "simple_brief", "checklist"),
+  report_type = c("checklist", "full", "brief", "simple", "simple_brief"),
   modules = c("repo_check", "code_check", "data_check", "codebook_check"),
   args = list()
 )
@@ -25,11 +25,11 @@ in that path must already exist.}
 \item{output_format}{the format to create the report in, \code{"html"} (the
 default) or \code{"qmd"}}
 
-\item{report_type}{\code{"full"} (the default), \code{"brief"} (only the modules
-that need attention), \code{"simple"} (a static, email-safe report with no
-embedded JavaScript), \code{"simple_brief"} (both) or \code{"checklist"} (every
-check sorted by its result, also static) -- see \code{\link[=report]{report()}} and
-\code{\link[=report_type]{report_type()}}.}
+\item{report_type}{\code{"checklist"} (the default; every check sorted by its
+result, static), \code{"full"} (interactive, a section for every module),
+\code{"brief"} (only the modules that need attention), \code{"simple"} (a static,
+email-safe report with no embedded JavaScript) or \code{"simple_brief"}
+(both) -- see \code{\link[=report]{report()}} and \code{\link[=report_type]{report_type()}}.}
 
 \item{modules}{the modules to run. Defaults to the four repository modules,
 in the order they depend on each other. Change it to run fewer.}

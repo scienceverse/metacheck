@@ -86,6 +86,7 @@ ref_consistency <- function(paper, llm = llm_use()) {
   cols <- c("bib_id", "type", "contents", "reference")
   report_table <- table
   report_table$type = ifelse(is_missing, "missing", "extra")
+  report_table$reference <- .ref_shown(table$reference, table, paper)
   report_table$reference <- ifelse(is.na(report_table$reference), report_table$text, report_table$reference)
   report_table <- report_table[, cols]
 

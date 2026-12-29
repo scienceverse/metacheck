@@ -726,8 +726,8 @@ dataverse_info <- function(dataverse_url, id_col = 1, pb = NULL, cache = FALSE) 
   resp <- .batch_query(api_url, msg = NULL, req_func = .dataverse_headers)[[1]]
 
   if (is.null(resp) || httr2::resp_status(resp) != 200) {
-    warning(doi, " could not be found on ", host, call. = FALSE)
-    obj$error <- "unfound"
+    obj$error <- .unread_reason(resp)
+    .unread_warning(doi, obj$error, host)
     return(obj)
   }
 
@@ -907,8 +907,7 @@ dataverse_pat <- function(host, pat = NULL) {
 #'
 #' You can limit downloads to only files under a specific size (defaults to
 #' 100 MB) and to a maximum download size (defaults to 500 MB): the smallest
-#' files are kept while they fit and the rest omitted, as in
-#' [download_repo_files()]. Omitted files will be listed as messages in
+#' files are kept while they fit and the rest omitted. Omitted files will be listed as messages in
 #' verbose mode, and included in the returned data frame with the `downloaded`
 #' column value set to FALSE.
 #'

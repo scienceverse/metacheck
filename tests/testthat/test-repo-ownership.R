@@ -78,6 +78,31 @@ test_that("a paper without a title or DOI can be classified (#634)", {
   expect_equal(x$ownership_group, "own")
 })
 
+test_that("an institute below the authors' university is one of their affiliations", {
+  p <- paper("p1")
+  p$author <- data.frame(author_id = 1:2, given = c("Anna", "Ben"), family = c("Smith", "Wonder"))
+  p$affiliation <- data.frame(
+    affiliation_id = 1:2,
+    text = c("Donders Institute, Radboud University, Nijmegen, The Netherlands",
+             "Karolinska Institutet, Stockholm, Sweden"),
+    institution = c("Radboud University", "Karolinska Institutet"),
+    department = c("Donders Institute", NA))
+  p$affiliation$author_ids <- list(1L, 2L)
+  f <- .own_paper_facts(p)
+  expect_equal(f$affiliations, c("Radboud University", "Karolinska Institutet", "Donders Institute"))
+  expect_true(.own_org_match("Donders Institute", f$affiliations))
+  # the city is no affiliation: this is another university
+  expect_false(.own_org_match("Stockholm University", f$affiliations))
+  # a record that names only the institute that submitted it
+  x <- .repo_ownership(data.frame(source = "text", repo_url = "https://www.ncbi.nlm.nih.gov/bioproject/PRJNA1",
+                                  repo_type = "sra", context = "The sequences are in PRJNA1.",
+                                  dep_type = "Dataset", dep_org = "Donders Institute"), f)
+  expect_equal(x$ownership_group, "own")
+  # without a table of affiliations nothing is added
+  p$affiliation <- NULL
+  expect_length(.own_paper_facts(p)$affiliations, 0)
+})
+
 test_that("an empty table gets the ownership columns (#634)", {
   x <- .repo_ownership(data.frame(source = character(0), repo_url = character(0), repo_type = character(0)), pf)
   expect_true(all(c("ownership", "ownership_group", "ownership_reason") %in% names(x)))
@@ -848,4 +873,41 @@ test_that("a preprint does not displace a reverse deposit's primary article (#78
                             "IsSupplementTo:10.1101/preprint | IsCitedBy:10.1234/abcd.5678",
                             "IsSupplementTo:10.1234/abcd.5678 | IsSupplementTo:10.2222/other"))
   expect_equal(x$ownership, c("own_this", "unconfirmed", "unconfirmed"))
+})
+
+test_that("a link that stands only under the reference list's heading is a reference (EdArXiv dbm8w_v1)", {
+  # spaCy's Zenodo record, cited as software: the conversion found no reference
+  # list and gave its lines the type of the data availability statement
+  spacy <- function(..., sections = "data_availability:References") own1(source = "text", repo_url = "https://doi.org/10.5281/zenodo.1212303", repo_type = "zenodo",
+    context = "Zenodo. https://doi.org/10.5281/zenodo.1212303", sections = sections,
+    dep_title = "explosion/spaCy: v3.7.2", dep_creators = "Ines Montani; Matthew Honnibal", dep_type = "Software",
+    dep_related = "isSupplementTo:https://github.com/explosion/spaCy/tree/v3.7.2", dep_date = "2022-10-16",
+    listed = TRUE, n_files = 1722, has_code = TRUE, file_paper_words = 11, ...)
+  expect_equal(spacy(pkg_layout = TRUE)$ownership, "others_code")
+  x <- spacy(pkg_layout = FALSE)
+  expect_equal(x$ownership_group, "others")
+  expect_equal(x$ownership_reason, "a link in the reference list, by others")
+  # the same link in the data availability statement as well is presented as the paper's own
+  expect_equal(spacy(pkg_layout = FALSE,
+                     sections = "data_availability:Data availability statement | data_availability:References")$ownership_group, "own")
+  # the authors' own record, cited in their reference list
+  own <- own1(source = "text", repo_url = "https://doi.org/10.5281/zenodo.2", repo_type = "zenodo",
+    context = "Zenodo. https://doi.org/10.5281/zenodo.2", sections = "data_availability:7. References",
+    dep_title = "Analysis code", dep_creators = "Smith, Anna", dep_type = "Software", dep_date = "2023-05-01",
+    listed = TRUE, n_files = 12, has_code = TRUE)
+  expect_equal(own$ownership, "own_this")
+  expect_equal(.own_in_ref_list(c("references:References", "intro:Preferences of readers", "method:Method | references:Bibliography", NA)),
+               c(TRUE, FALSE, FALSE, FALSE))
+})
+
+test_that("Zenodo's copy of a GitHub release by others is others' code, unless presented as the paper's own", {
+  rel <- function(context, sections) own1(source = "text", repo_url = "https://doi.org/10.5281/zenodo.7199437",
+    repo_type = "zenodo", context = context, sections = sections, dep_title = "rspeer/wordfreq: v3.0",
+    dep_creators = "Robyn Speer", dep_type = "Software", dep_date = "2022-09-26",
+    dep_related = "isSupplementTo:https://github.com/rspeer/wordfreq/tree/v3.0.2",
+    listed = TRUE, n_files = 98, has_code = TRUE, file_paper_words = 4)
+  x <- rel("Word frequencies came with wordfreq (https://doi.org/10.5281/zenodo.7199437).", "method:Method")
+  expect_equal(x$ownership, "others_code")
+  y <- rel("Our code is available at https://doi.org/10.5281/zenodo.7199437.", "data_availability:Data availability")
+  expect_equal(y$ownership_group, "own")
 })

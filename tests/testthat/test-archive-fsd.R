@@ -124,7 +124,7 @@ test_that("fsd_info goes on after a study it cannot read", {
   local_mocked_bindings(
     online = function(...) TRUE,
     .fsd_ddi_xml = function(study_id) {
-      if (study_id == "FSD0001") return(NULL)
+      if (study_id == "FSD0001") return("unfound")
       xml2::read_xml(paste0(
         "<codeBook><stdyDscr><citation><titlStmt><titl>Election Study</titl>",
         "<IDNo agency='DOI'>10.60686/t-fsd2653</IDNo></titlStmt></citation>",

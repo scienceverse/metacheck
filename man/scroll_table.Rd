@@ -9,7 +9,8 @@ scroll_table(
   colwidths = "auto",
   maxrows = 2,
   escape = FALSE,
-  column = "body"
+  column = "body",
+  maxchars = NULL
 )
 }
 \arguments{
@@ -22,6 +23,8 @@ scroll_table(
 \item{escape}{whether or not to escape HTML special characters in table cells and headers}
 
 \item{column}{which quarto column to show tables in}
+
+\item{maxchars}{cut text cells longer than this number of characters; \code{NULL} for the option \code{metacheck.report_max_cell_chars} (300). Set it higher for a table of sentences from the paper. The option is used when it is higher than \code{maxchars}}
 }
 \value{
 a raw HTML markdown block (\verb{```\{=html\}}) rendering this table without R execution

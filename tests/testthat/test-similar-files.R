@@ -253,14 +253,17 @@ test_that("data_check downloads and reads 3 of 12 similar data files (#864)", lo
   expect_false(grepl("could not be read because", mo$summary_text, fixed = TRUE))
   expect_setequal(unique(mo$table$source_file), c("p01.csv", "p06.csv", "p12.csv"))
 
-  # every file read when the sampled files differ
+  # every file downloaded when the sampled files differ; of the 11 on disk
+  # with the same columns 3 are read in full, and the one that differs
+  # (.data_similar_on_disk())
   # (written to another folder: data_read_head() keeps what it read of a path)
   downloaded <- character(0)
   loc_dir <- withr::local_tempdir()
   write_similar_csv(loc_dir, function(i) if (i == 6) c("id", "rt") else cols(i))
   mo <- suppressMessages(module_run(paper, "data_check"))
   expect_equal(length(unique(downloaded)), 12)
-  expect_null(mo$structure$similar_to)
+  expect_equal(sum(!is.na(mo$structure$similar_to)), 8)
+  expect_setequal(unique(mo$table$source_file), c("p01.csv", "p06.csv", "p07.csv", "p12.csv"))
 }))
 
 # A Zenodo dataset of 20 zips, each with the csv file of one participant.
@@ -326,8 +329,9 @@ test_that("data_check downloads 3 of the zips repo_check took from a sample (#86
   mo <- suppressMessages(module_run(paper, "data_check"))
   expect_length(unique(downloaded[grepl("[.]zip$", downloaded)]), 17)
   expect_false(grepl("not downloaded", mo$summary_text, fixed = TRUE))
-  expect_false(any(grepl("Not every file was opened", mo$report, fixed = TRUE)))
-  expect_length(unique(mo$table$source_file), 20)
+  # of the 15 tables on disk with the same columns 3 are read in full, and the 5 others
+  expect_true(any(grepl("Not every file was opened: 12 files belong", mo$report, fixed = TRUE)))
+  expect_length(unique(mo$table$source_file), 8)
 }))
 
 # A Zenodo dataset of 12 compressed csv files, one per participant.
@@ -380,7 +384,8 @@ test_that("data_check downloads 3 of 12 similar compressed files (#864)", local(
   cols <- function(nm) if (grepl("p12", nm)) c("id", "rt") else c("id", "rt", "acc")
   mo <- suppressMessages(module_run(paper, "data_check"))
   expect_length(unique(downloaded), 12)
-  expect_length(unique(mo$table$source_file), 12)
+  # (of the 11 on disk with the same columns 3 are read in full, and the one that differs)
+  expect_length(unique(mo$table$source_file), 4)
 }))
 
 test_that("what unpacking adds to a repository's folder counts for its budget, archive by archive (#699, #839)", local({
@@ -496,3 +501,29 @@ test_that("code_check does not open a zip repo_check took from a sample (#864)",
   .code_expand_zip(f)
   expect_equal(peeked, 1)
 }))
+
+test_that("of many files on disk with the same columns 3 are read in full", {
+  expect_error(.data_similar_on_disk(bad_arg, 1))
+  dir <- withr::local_tempdir()
+  # 12 participants in a folder each, with a table of trials and a table of ratings
+  for (i in 1:12) {
+    d <- file.path(dir, sprintf("p%02d", i))
+    dir.create(d)
+    utils::write.csv(data.frame(id = i, rt = 1:5, acc = 1), file.path(d, "trials.csv"), row.names = FALSE)
+    utils::write.csv(data.frame(id = i, item = 1:5, answer = 3), file.path(d, if (i <= 9) "ratings.csv" else "other.csv"),
+                     row.names = FALSE)
+  }
+  rel <- list.files(dir, recursive = TRUE)
+  files <- data.frame(file_name = basename(rel), file_path = rel, file_location = file.path(dir, rel), file_url = NA_character_)
+  like <- .data_similar_on_disk(files, seq_len(nrow(files)))
+  trials <- grepl("trials", rel)
+  # the tables of trials: the first, middle and last are read; the 12 tables of ratings have the same columns too
+  expect_equal(sum(is.na(like[trials])), 3)
+  expect_equal(unique(stats::na.omit(like[trials])), "p01/trials.csv")
+  expect_equal(sum(is.na(like[!trials])), 3)
+  # fewer than 10 alike: all are read
+  expect_true(all(is.na(.data_similar_on_disk(files, which(trials)[1:9]))))
+  # a file of another size is read
+  utils::write.csv(data.frame(id = 1, rt = 1:5000, acc = 1), file.path(dir, "p01", "trials.csv"), row.names = FALSE)
+  expect_equal(sum(is.na(.data_similar_on_disk(files, which(trials))[trials])), 4)
+})

@@ -28,18 +28,17 @@
   out
 }
 
-# The snapshot (a table, one row per trial) and its index (the row of each
-# registration number a trial has: its own and its secondary ids), read
-# once per session; NULL when there is none
+# The snapshot (one row per trial): its index (the row of each registration
+# number a trial has: its own and its secondary ids) and `rows`, a function
+# that gives the trials of rows of the index; read once per session, NULL when
+# there is none. With ictrp.parquet (and arrow installed) only the numbers
+# are read for the index, and each trial when it is asked for; else ictrp.rds
+# is read whole.
 .ictrp_snapshot <- function() {
   dir <- getOption("metacheck.snapshot.dir")
   if (is.null(dir)) return(NULL)
-  path <- file.path(path.expand(dir), "ictrp", "ictrp.rds")
-  if (!file.exists(path)) return(NULL)
   env <- .prereg_session_env("snapshots")
-  if (!identical(env$ictrp_path, path)) {
-    snap <- tryCatch(readRDS(path), error = \(e) NULL)
-    if (is.null(snap) || !all(c("TrialID", "ids") %in% names(snap))) return(NULL)
+  index_of <- function(snap) {
     ids <- strsplit(ifelse(is.na(snap$ids), "", snap$ids), "; ", fixed = TRUE)
     index <- data.frame(key = unlist(ids), row = rep(seq_along(ids), lengths(ids)))
     # a number that is a trial's own id goes before the same number given
@@ -47,8 +46,30 @@
     own <- .ictrp_key(snap$TrialID)
     index$own <- index$key == own[index$row]
     index <- index[order(!index$own), , drop = FALSE]
-    index <- index[!duplicated(index$key), , drop = FALSE]
-    env$ictrp <- list(table = snap, index = index)
+    index[!duplicated(index$key), , drop = FALSE]
+  }
+  path <- file.path(path.expand(dir), "ictrp", "ictrp.parquet")
+  if (file.exists(path) && requireNamespace("arrow", quietly = TRUE)) {
+    if (!identical(env$ictrp_path, path)) {
+      snap <- tryCatch(as.data.frame(arrow::read_parquet(path, col_select = dplyr::any_of(c("TrialID", "ids")))),
+                       error = \(e) NULL)
+      if (all(c("TrialID", "ids") %in% names(snap))) {
+        trial <- snap$TrialID
+        env$ictrp <- list(index = index_of(snap), rows = function(rows) {
+          got <- .prereg_parquet_rows(path, trial[rows], "TrialID")
+          got[match(trial[rows], got$TrialID), , drop = FALSE]
+        })
+        env$ictrp_path <- path
+      }
+    }
+    if (identical(env$ictrp_path, path)) return(env$ictrp)
+  }
+  path <- file.path(path.expand(dir), "ictrp", "ictrp.rds")
+  if (!file.exists(path)) return(NULL)
+  if (!identical(env$ictrp_path, path)) {
+    snap <- tryCatch(readRDS(path), error = \(e) NULL)
+    if (is.null(snap) || !all(c("TrialID", "ids") %in% names(snap))) return(NULL)
+    env$ictrp <- list(index = index_of(snap), rows = function(rows) snap[rows, , drop = FALSE])
     env$ictrp_path <- path
   }
   env$ictrp
@@ -191,8 +212,9 @@
 #' number or by one of its secondary ids, so an old NTR number finds its
 #' NL-OMON record. ICTRP gives the current version of a registration only.
 #'
-#' No registry is asked. The snapshot is the table `ictrp/ictrp.rds` in the
-#' folder `getOption("metacheck.snapshot.dir")`, made by
+#' No registry is asked. The snapshot is the table `ictrp/ictrp.parquet` (of
+#' which only the trials asked for are read; the arrow package is needed) or
+#' `ictrp/ictrp.rds` in the folder `getOption("metacheck.snapshot.dir")`, made by
 #' `data-raw/ictrp_snapshot.R` from the XML export of the ICTRP search
 #' portal (https://trialsearch.who.int/), or else the online snapshots of
 #' [scienceverse/snapshots](https://github.com/scienceverse/snapshots)
@@ -231,9 +253,11 @@ ictrp_info <- function(id, id_col = "id", cache = FALSE) {
       snap <- .ictrp_snapshot()
       if (is.null(snap)) return(.ictrp_online(keys, empty))
       rows <- snap$index$row[match(keys, snap$index$key)]
+      trials <- if (all(is.na(rows))) NULL else snap$rows(rows[!is.na(rows)])
+      at <- cumsum(!is.na(rows))
       out <- lapply(seq_along(keys), \(i) {
         if (is.na(rows[i])) return(NULL)
-        row <- .ictrp_record_row(snap$table[rows[i], , drop = FALSE], fields)
+        row <- .ictrp_record_row(trials[at[i], , drop = FALSE], fields)
         # the number as asked for (an NTR number found as a secondary id of
         # its NL-OMON record keeps the NTR number); ICTRP's own is ictrp_id
         row$id <- keys[i]

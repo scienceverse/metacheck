@@ -203,3 +203,20 @@ test_that("ictrp_info reads trials from the online snapshots", {
   metacheck:::.prereg_session_clear()
   expect_equal(ictrp_info("PACTR202510891836729")$error, "no WHO ICTRP snapshot (see ?ictrp_info)")
 })
+
+test_that("ictrp_info reads trials from a snapshot in Parquet", {
+  skip_if_not_installed("arrow")
+  dir <- ictrp_test_snapshot(withr::local_tempdir())
+  withr::local_options(metacheck.snapshot.dir = dir, metacheck.snapshot.url = FALSE)
+  ids <- c("ACTRN12624000206527", "jRCTs041230161", "NL-OMON57607", "NTR4321",
+           "ChiCTR2000099999", "ChiCTR2400081437", "ACTRN12699999999999", "nonsense")
+  metacheck:::.prereg_session_clear()
+  from_rds <- ictrp_info(ids)
+  snap <- readRDS(file.path(dir, "ictrp", "ictrp.rds"))
+  arrow::write_parquet(snap[order(snap$TrialID, method = "radix"), ], file.path(dir, "ictrp", "ictrp.parquet"))
+  unlink(file.path(dir, "ictrp", "ictrp.rds"))
+  metacheck:::.prereg_session_clear()
+  from_parquet <- ictrp_info(ids)
+  expect_equal(from_parquet, from_rds)
+  expect_equal(from_parquet$ictrp_id[4], "NL-OMON99999")
+})
