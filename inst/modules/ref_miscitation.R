@@ -31,6 +31,8 @@ ref_miscitation <- function(paper, db = .miscite_db(), llm = llm_use()) {
   bibs_doi <- as.character(bibs$doi)
   # the number of references, and of those with a DOI, for the report
   n_refs <- nrow(unique(bibs[, c("paper_id", "bib_id")]))
+  # said when the search for a DOI failed (#541)
+  failed_text <- .ref_lookup_failed_text(paper, bibs)
   bibs <- bibs[!is.na(bibs_doi) & nzchar(bibs_doi), , drop = FALSE]
   checked_text <- .ref_checked_text(nrow(unique(bibs[, c("paper_id", "bib_id")])), n_refs)
   bibs$.doi_key <- tolower(as.character(bibs$doi))
@@ -93,13 +95,13 @@ ref_miscitation <- function(paper, db = .miscite_db(), llm = llm_use()) {
 
   # report text for each possible traffic light ----
   if (nrow(table) == 0) {
-    summary_text <- "We detected no miscited papers"
+    summary_text <- paste0("We detected no miscited papers", if (nzchar(failed_text)) ".", failed_text)
     report <- paste(checked_text, summary_text)
   } else {
     to_warn <- xrefs[, c("doi", "warning", "reftext")] |>
       unique()
 
-    summary_text <- sprintf("We found %d citation%s to papers that are commonly miscited.", nrow(table), plural(nrow(table)))
+    summary_text <- sprintf("We found %d citation%s to papers that are commonly miscited.%s", nrow(table), plural(nrow(table)), failed_text)
 
     report <- character(0)
     for (i in seq_along(to_warn$doi)) {
@@ -124,7 +126,7 @@ ref_miscitation <- function(paper, db = .miscite_db(), llm = llm_use()) {
         paste(">", instances, collapse = "\n\n")
       )
     }
-    report <- c(checked_text, report)
+    report <- c(paste0(checked_text, failed_text), report)
   }
 
   # return a list ----

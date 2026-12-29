@@ -2863,6 +2863,59 @@ test_that("ref_accuracy gives a note, not a flag, for a difference that comes fr
   expect_no_match(xml$report, "about one in three", fixed = TRUE)
 })
 
+test_that("the reference checks say when the search for a DOI failed (#541)", {
+  # Crossref answers the DOI lookups, and refuses the searches or not
+  local_mocked_bindings(
+    crossref_doi = \(doi, ...) data.frame(DOI = doi, title = "A title", error = NA_character_),
+    crossref_query = \(ref, ...) data.frame(DOI = rep(NA_character_, nrow(ref)), error = search_error),
+    pubpeer_comments = \(doi) data.frame(doi = doi, total_comments = n_comments,
+                                        url = NA_character_, users = NA_character_))
+  mods <- c("ref_retraction", "ref_pubpeer", "ref_replication", "ref_miscitation")
+  said <- "For 2 references without a DOI, the search for the DOI in Crossref failed, so they were not checked."
+  report <- \(mo) paste(unlist(mo$report), collapse = "\n")
+  n_comments <- 0L
+  p <- demopaper()
+  p$bib$doi[4:5] <- NA
+
+  search_error <- "request failed"
+  failed <- suppressMessages(add_bib_match(p))
+  expect_equal(attr(failed$bib_match, "failed_bib_ids"), p$bib$bib_id[4:5])
+  for (m in mods) {
+    mo <- module_run(failed, m)
+    expect_match(mo$summary_text, said, fixed = TRUE, info = m)
+    expect_match(report(mo), said, fixed = TRUE, info = m)
+  }
+  # also when something was found
+  n_comments <- 2L
+  mo <- module_run(failed, "ref_pubpeer")
+  expect_match(mo$summary_text, "You cited 3 references", fixed = TRUE)
+  expect_match(report(mo), said, fixed = TRUE)
+  db <- data.frame(doi = p$bib$doi[1], reftext = "A reference", warning = "A warning")
+  mo <- module_run(failed, "ref_miscitation", db = db)
+  expect_match(mo$summary_text, "commonly miscited. For 2 references", fixed = TRUE)
+  expect_match(report(mo), said, fixed = TRUE)
+
+  # a search that worked but found nothing is not reported as failed
+  search_error <- NA_character_
+  worked <- add_bib_match(p)
+  expect_null(attr(worked$bib_match, "failed_bib_ids"))
+  for (m in mods) expect_no_match(module_run(worked, m)$summary_text, "failed", info = m)
+
+  # no reference has a DOI
+  search_error <- "offline"
+  p$bib$doi <- NA_character_
+  none <- suppressMessages(add_bib_match(p))
+  for (m in mods) {
+    expect_match(module_run(none, m)$summary_text, "For 5 references without a DOI", fixed = TRUE, info = m)
+  }
+
+  # in a list, only the papers and references whose search failed count
+  a <- worked; a$paper_id <- "a"
+  b <- failed; b$paper_id <- "b"
+  mo <- module_run(paperlist(a, b), "ref_retraction")
+  expect_match(mo$summary_text, said, fixed = TRUE)
+})
+
 test_that("the reference checks say how many references have no DOI (#716, point 17)", {
   expect_equal(.ref_checked_text(3, 3), "We checked 3 references with DOIs.")
   expect_equal(.ref_checked_text(1, 1), "We checked 1 reference with DOIs.")
