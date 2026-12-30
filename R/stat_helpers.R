@@ -358,6 +358,45 @@
   .stat_text_apply(paper, function(x) gsub("(?<=\\d)[\u00b7\u2022\u2219](?=\\d)", ".", x, perl = TRUE))
 }
 
+# Sentences with their numbers written as R writes them, for statcheck, which
+# reads only those: a raised decimal point ("2\u00b750"), a decimal comma ("t(29) =
+# 2,13", read as t = 213; a test with "p = 0,042" was not read at all) and a
+# power of ten ("p = 2.0 \u00d7 10\u221213"). The numbers are read by
+# .norm_num_text() and .sci_text(), so statcheck's p is the p of
+# extract_p_values(). Only a value after "=", "<" or ">" and the one number of
+# degrees of freedom of t ("t(29,5)") can have a decimal comma: "F(1,29)" has
+# two, and so has "t(1,47)", as some write an F-test's t. "1,234" is a thousand, unless its sentence writes another value with a
+# decimal comma and none with a point ("t(40) = 2,134, p = 0,039").
+.stat_plain_numbers <- function(x) {
+  x <- gsub("(?<=\\d)[\u00b7\u2022\u2219](?=\\d)", ".", x, perl = TRUE)
+  minus <- "[-\u2212\u2013\u2010\u2011\u2014\u00c0\u207b]"
+  # "p = 0,042,": a comma with digits after it and no second one glued to them
+  comma <- paste0("(?:[=<>]\\s*", minus, "?\\s*|\\bt\\s*\\(\\s*(?=\\d{2}))\\K\\d+,\\d+(?!\\d|[.,]\\d)")
+  value <- "[=<>]\\s*(?:[-\u2212\u2013]\\s*)?"
+  x <- .gsub_each(comma, x, function(found, sentence) {
+    plain <- .norm_num_text(found)
+    if (any(grepl(".", plain, fixed = TRUE)) && !grepl(paste0(value, "\\d*\\.\\d"), sentence, perl = TRUE))
+      return(sub(",", ".", found, fixed = TRUE))
+    ifelse(grepl(".", plain, fixed = TRUE), plain, found)
+  })
+  # the power of ten of a p, and any exponent whose minus is another sign
+  digits <- "[\\d\u2070\u00b9\u00b2\u00b3\u2074-\u2079]+"
+  power <- paste0("\\b[pP]\\s*[=<>]\\s*\\K(?:\\d*\\.?\\d+\\s*[x*\u00d7\u00c2\u00c3]\\s*)?10\\s*\\^?\\s*", minus, "\\s*", digits)
+  x <- .gsub_each(power, x, function(found, sentence) .sci_text(found, ten_power = TRUE))
+  gsub(paste0("(?<=\\d)\\s?([eE])\\s?", minus, "\\s?(?=\\d)"), "\\1-", x, perl = TRUE)
+}
+
+# gsub() with a function: each match of `pattern` in a sentence is replaced by
+# what `change` returns for the matches of that sentence and the sentence.
+.gsub_each <- function(pattern, x, change) {
+  at <- gregexpr(pattern, x, perl = TRUE)
+  has <- which(vapply(at, \(m) !is.na(m[[1]]) && m[[1]] > 0, logical(1)))
+  if (!length(has)) return(x)
+  found <- regmatches(x[has], at[has])
+  regmatches(x[has], at[has]) <- Map(change, found, x[has])
+  x
+}
+
 # A paper's text with the chi of a chi-squared test joined to its 2: reading
 # a PDF often puts a space between them ("\u03c7 2 (10) = 9.61", "\u03c7 \u00b2 =
 # 3.9", "X 2 (1) = 3.20"), and the statistic was then not read (#351). Only

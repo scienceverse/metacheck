@@ -27,6 +27,7 @@ Branch `fix_regcheck`, made from `origin/dev` (0.6.2.18, d99c3138).
 
 - Invented texts, 9 dimensions: public server ("openai", gpt-6.1-terra) 38 and 44 s, about $0.05; gpt-oss:120b-capped on SURF 54 s. Both found the planted deviation in the sample size. SURF also called two details that the registration does not mention deviations (data source, inclusion criteria).
 - One Collabra article (50,000 characters) with its OSF registration (64,000 characters), on SURF only: 373 s, 29 calls, 23,000 tokens per question on average. Checked by hand: the different outlier rule (1.5 against 3 times the interquartile range), and the Bonferroni correction and hierarchical regressions missing from the paper, are correct.
+
 ## Validation (29 and 30 December 2026)
 
 RegCheck ran on 50 papers, each with one structured registration made before data collection (no Registered Reports), with gpt-oss:120b-capped on SURF: 450 judgements, of which one gave no answer. The judgements on the first 10 papers (90) were compared with the paper and the registration by Claude (an AI model), not by a person.
