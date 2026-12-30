@@ -30,3 +30,19 @@ test_that("stat_check reads a statistic with < as a bound, and a variance test's
   expect_equal(module_run(test_paper("There was no effect, F(1, 104) < 0.01, p = .939."), "stat_check")$traffic_light,
                "green")
 })
+
+test_that("stat_check reads the rounding of a p with an exponent at its power of ten", {
+  # "2.0e-13" was read as a p with one decimal, so every p below .05 fitted it
+  half <- .stat_half_units(c("t(40) = 2.50, p = 2.0e-13", "t(40) = 2.5, p = 1.5E-3", "t(40) = 2, p = .008"))
+  expect_equal(half$test, c(.005, .05, .5))
+  expect_equal(half$p, c(.5e-14, .5e-4, .0005))
+  t <- data.frame(test_type = "t", df1 = NA, df2 = 40, test_value = 2.5, p_comp = "=",
+                  reported_p = c(2e-13, 8.3e-3, .008),
+                  raw = c("t(40) = 2.50, p = 2.0e-13", "t(40) = 2.50, p = 8.3e-3", "t(40) = 2.50, p = .008"))
+  expect_equal(.stat_one_sided_fits(t), c(FALSE, TRUE, TRUE))
+  bound <- data.frame(test_type = "F", df1 = 1, df2 = 104, test_comp = "<", test_value = 0.01,
+                      p_comp = "=", reported_p = 2e-13, raw = "F(1, 104) < 0.01, p = 2.0e-13", text = "x")
+  expect_false(.stat_bound_or_variance_fits(bound))
+  paper <- test_paper(c("All tests were one-sided.", "There was an effect, t(40) = 2.50, p = 2.0e-13."))
+  expect_equal(module_run(paper, "stat_check")$traffic_light, "red")
+})

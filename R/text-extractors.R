@@ -262,7 +262,8 @@ extract_p_values <- function(paper) {
   number <- paste0(
     "n\\.?s\\.?",                                   # ns
     "|\\d?\\.\\d+",                                 # a number with a decimal point
-    "|[1-9](?=\\s*(?:", sci_e, "|", sci_x, "))",    # 1e-10, 5 x 10^-8
+    # 1e-10, 5 x 10^-8, and with a decimal comma 2,0e-13
+    "|[1-9](?:,\\d+)?(?=\\s*(?:", sci_e, "|", sci_x, "))",
     "|10\\s*\\^?\\s*", minus, "\\s*", digits,      # 10^-15, written "10 -15"
     # a decimal comma, only after a 0 and with no second comma glued to the
     # digits: "p = 0,037", not "p = 1,000 permutations" or "p = 0,1,2" (#647)
@@ -332,7 +333,7 @@ extract_p_values <- function(paper) {
     # the one reader of written scientific notation, shared with the matcher's
     # .norm_value() (R/stat_helpers.R) (#642)
     # a decimal comma is a decimal point (#647); trim trailing space first (U268)
-    p$p_value <- suppressWarnings(as.numeric(.sci_text(sub("^0,(\\d+)$", "0.\\1", trimws(pvals)), ten_power = TRUE)))
+    p$p_value <- suppressWarnings(as.numeric(.sci_text(sub("^(\\d),(\\d+)", "\\1.\\2", trimws(pvals)), ten_power = TRUE)))
   }
   # the name after the p: a raw and a corrected p-value of one test are two
   # rows, which this tells apart (#642)

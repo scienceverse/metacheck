@@ -610,3 +610,9 @@ test_that("extract_p_values: \"n.s.\" after a statistic in a table note (#949)",
   expect_equal(p$text, "p = n.s.")
   expect_equal(p$place, "table_note")
 })
+
+test_that("extract_p_values reads a decimal comma before an exponent", {
+  s <- c("Sig, p = 2,0e-13.", "Sig, p < 1,5 \u00d7 10\u22123.", "Sig, p = 0,5e-3.", "Sig, p = 0,042.",
+         "We ran p = 1,000 permutations.")
+  expect_equal(extract_p_values(s)$p_value, c(2e-13, 1.5e-3, 5e-4, .042))
+})
