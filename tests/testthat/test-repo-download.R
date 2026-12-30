@@ -279,6 +279,43 @@ test_that("the time limits are read from their options", {
   expect_equal(metacheck:::.read_time_limit(), 15 * 60)
 })
 
+test_that("all repositories of one paper share a time limit, twice that of one repository", {
+  withr::local_options(
+    metacheck.repo_cache.dir = withr::local_tempdir(),
+    metacheck.repo_cache.session_dir = withr::local_tempdir(),
+    metacheck.max_download_time = 0.5 / 60)
+  local_mocked_bindings(
+    .download_one = function(url, dest, skip_on_api_limit = FALSE,
+                             expected_bytes = NA_real_) {
+      Sys.sleep(0.6)
+      dir.create(dirname(dest), showWarnings = FALSE, recursive = TRUE)
+      writeBin(raw(1), dest)
+      NA_character_
+    },
+    .package = "metacheck"
+  )
+  # one file in each of four repositories: every repository has time left
+  files <- make_dl_files(sizes = c(100, 100, 100, 100))
+  files$repo_url <- paste0("https://example.org/r", 1:4)
+  files$paper_id <- "p1"
+  get <- function(files) suppressMessages(suppressWarnings(
+    download_repo_files(files, max_file_size = 10, max_download_size = 100)))
+  dl <- get(files)
+  expect_equal(is.na(dl$file_location), c(FALSE, FALSE, TRUE, TRUE))
+  expect_match(attr(dl, "limit_refused")[3:4], "all repositories of one paper")
+  expect_match(attr(dl, "gated")$message, "all repositories of one paper")
+  expect_equal(nrow(attr(dl, "failed")), 0)
+
+  # two papers have the time each; without a paper only the limit per
+  # repository holds
+  files$repo_url <- paste0("https://example.org/s", 1:4)
+  files$paper_id <- c("p1", "p1", "p2", "p2")
+  expect_false(anyNA(get(files)$file_location))
+  files$repo_url <- paste0("https://example.org/t", 1:4)
+  files$paper_id <- NULL
+  expect_false(anyNA(get(files)$file_location))
+})
+
 test_that("files are left out, with the reason, once a repository's time is used up (#839)", {
   withr::local_options(
     metacheck.repo_cache.dir = withr::local_tempdir(),
@@ -2523,4 +2560,127 @@ test_that(".json_get gives the parsed answer, the answer of any status, or the r
   answer <- function(req) httr2::response(200L, headers = list(`Content-Type` = "application/json"),
                                           body = charToRaw("<html>"))
   expect_null(.json_get("https://x.example/a"))
+})
+
+# A repository on disk with the files `files` (name = content), from which git
+# can fetch single files as from GitHub; its address
+local_git_repo <- function(files, env = parent.frame()) {
+  dir <- withr::local_tempdir(.local_envir = env)
+  git <- function(...) processx::run("git", c("-c", "core.autocrlf=false", "-c", "user.name=t", "-c", "user.email=t@example.org", ...), wd = dir)
+  git("init", "-q", "-b", "main")
+  for (f in names(files)) {
+    dir.create(dirname(file.path(dir, f)), showWarnings = FALSE, recursive = TRUE)
+    writeBin(charToRaw(enc2utf8(files[[f]])), file.path(dir, f))
+  }
+  # stored as they are, whatever their .gitattributes says
+  dir.create(file.path(dir, ".git/info"), showWarnings = FALSE)
+  writeLines("* -text -ident !eol !filter", file.path(dir, ".git/info/attributes"))
+  git("add", "-A")
+  git("commit", "-q", "-m", "files")
+  git("config", "uploadpack.allowFilter", "true")
+  git("config", "uploadpack.allowAnySHA1InWant", "true")
+  paste0("file:///", sub("^/", "", normalizePath(dir, "/")))
+}
+
+test_that(".download_git_to_cache fetches the wanted files as they are in the repository", {
+  skip_if(!nzchar(Sys.which("git")))
+  skip_if_not_installed("processx")
+  # line endings and Git LFS are not to be changed by the repository's settings
+  lfs <- "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 5\n"
+  content <- list(".gitattributes" = "*.csv text eol=crlf\n*.bin filter=lfs\n*.txt ident\n",
+                  "data/a.csv" = "x,y\n1,2\n", "data/b c.csv" = "x\r\n3\r\n", "caf\u00e9/d.txt" = "$Id$",
+                  "e.bin" = lfs, "empty.csv" = "", "copy.csv" = "x,y\n1,2\n", "other.csv" = "not wanted")
+  url <- local_git_repo(content)
+  want <- c("data/a.csv", "data/b c.csv", "caf\u00e9/d.txt", "e.bin", "empty.csv", "copy.csv", "gone.csv", "other.csv")
+  cache <- withr::local_tempdir()
+  size <- unname(vapply(want, function(f) length(charToRaw(enc2utf8(content[[f]] %||% "abc"))), 1L))
+  size[8] <- 3 # the listed size is another: not the file that was listed
+  files <- data.frame(repo_url = "r", file_name = basename(want), file_path = want, file_size = size,
+                      file_location = NA_character_, .cache_path = file.path(cache, seq_along(want), "f"))
+  before <- list.files(tempdir(), "^repo-git-")
+  expect_no_message(got <- .download_git_to_cache(files, 1:8, url, want, protocol = "file"))
+  expect_equal(got$file_location, c(files$.cache_path[1:6], NA, NA))
+  for (i in 1:6) expect_identical(readBin(got$file_location[i], "raw", 1000), charToRaw(enc2utf8(content[[want[i]]])))
+  expect_equal(list.files(tempdir(), "^repo-git-"), before)
+
+  # in parts, and two rows for one file
+  files$.cache_path <- file.path(cache, "parts", c(1:6, 1, 8))
+  got <- .download_git_to_cache(files[c(1:6, 1), ], 1:7, url, want[c(1:6, 1)], branch = "main", protocol = "file", part_bytes = 5)
+  expect_equal(is.na(got$file_location), rep(FALSE, 7))
+
+  # git fails, or there is no time: a message, and no location
+  expect_message(got <- .download_git_to_cache(files, 1:8, url, want, branch = "none", protocol = "file"), "git failed")
+  expect_true(all(is.na(got$file_location)))
+  expect_message(got <- .download_git_to_cache(files, 1:8, url, want, seconds = function() 0, protocol = "file"), "no time left")
+  expect_true(all(is.na(got$file_location)))
+  # only the protocol asked for
+  expect_message(.download_git_to_cache(files, 1:8, url, want), "not allowed")
+})
+
+test_that(".git_source gives the repository, the branch and the key on one line", {
+  local_mocked_bindings(.key_use = function(service, ...) if (service == "github") strrep("k", 93) else "")
+  gh <- data.frame(repo_url = "https://github.com/a/b", file_path = c("x/y z.csv", "w.R"), file_name = c("y z.csv", "w.R"),
+                   file_url = paste0("https://raw.githubusercontent.com/a/b/main/", c("x/y%20z.csv", "w.R")))
+  from <- .git_source(gh, 1:2)
+  expect_equal(from[c("url", "branch", "path")], list(url = "https://github.com/a/b.git", branch = NULL, path = gh$file_path))
+  # a line break in it made GitHub refuse the request
+  expect_false(grepl("\n", from$header))
+  expect_equal(rawToChar(jsonlite::base64_dec(sub("Authorization: Basic ", "", from$header))),
+               paste0("x-access-token:", strrep("k", 93)))
+  # behind an OSF project, by the files' addresses
+  osf <- transform(gh, repo_url = "https://osf.io/abcde", file_path = paste0("github/", file_path))
+  expect_equal(.git_source(osf, 1:2)[c("url", "branch", "path")],
+               list(url = "https://github.com/a/b.git", branch = "main", path = gh$file_path))
+  gl <- transform(gh, repo_url = "https://gitlab.com/a/sub/b", file_url = "u")
+  expect_equal(.git_source(gl, 1:2), list(url = "https://gitlab.com/a/sub/b.git", branch = NULL, header = NULL, path = gh$file_path))
+  expect_null(.git_source(transform(gh, repo_url = "https://zenodo.org/records/1", file_url = "u"), 1:2))
+})
+
+test_that("many files of a repository that is not fetched as an archive are fetched with git", {
+  n <- 60
+  # 2 GB: too large for one archive
+  files <- data.frame(repo_url = "https://github.com/lab/big", file_name = sprintf("d%02d.csv", 1:n),
+                      file_path = sprintf("data/d%02d.csv", 1:n), file_size = 5,
+                      file_url = sprintf("https://raw.githubusercontent.com/lab/big/main/data/d%02d.csv", 1:n))
+  listing <- rbind(files, transform(files[1, ], file_name = "big.bin", file_path = "big.bin", file_size = 2e9))
+  by_git <- 0L
+  one <- character(0)
+  local_mocked_bindings(
+    .git_available = function() TRUE,
+    .key_use = function(...) "",
+    .download_git_to_cache = function(files, row_idx, ...) {
+      by_git <<- length(row_idx)
+      for (i in row_idx[-1]) {
+        dir.create(dirname(files$.cache_path[i]), showWarnings = FALSE, recursive = TRUE)
+        writeLines("1234", files$.cache_path[i], sep = "\n")
+        files$file_location[i] <- files$.cache_path[i]
+      }
+      files
+    },
+    .download_one = function(url, dest, ...) {
+      one <<- c(one, url)
+      dir.create(dirname(dest), showWarnings = FALSE, recursive = TRUE)
+      writeLines("1234", dest, sep = "\n")
+      NA_character_
+    })
+  get <- function(rows) {
+    withr::local_options(metacheck.repo_cache.session_dir = withr::local_tempdir())
+    suppressMessages(download_repo_files(files[rows, ], repo_listing = listing, cache = FALSE))
+  }
+  got <- get(1:n)
+  expect_equal(by_git, n)
+  # the one git did not bring is fetched by its address
+  expect_length(one, 1)
+  expect_false(anyNA(got$file_location))
+  # not for a few files, nor without git
+  by_git <- 0L
+  one <- character(0)
+  get(1:20)
+  expect_equal(by_git, 0)
+  expect_length(one, 20)
+  local_mocked_bindings(.git_available = function() FALSE)
+  one <- character(0)
+  get(1:n)
+  expect_equal(by_git, 0)
+  expect_length(one, n)
 })

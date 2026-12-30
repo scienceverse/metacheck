@@ -160,8 +160,12 @@ When the time is used up, the files not yet fetched are left out and
 reported like the files over the budget. With more than 100 files to fetch
 one by one, code, readmes and codebooks are asked for first, then tables of
 data, then the rest, so that the files left out are those the checks need
-least. From GitHub and GitLab, more than 500 wanted files are fetched as
-the repository's archive, whatever else it holds (#890).
+least. All repositories of one paper together (the rows of \code{files} with the
+same \code{paper_id}) may take twice that time. From GitHub and GitLab, more than
+500 wanted files are fetched as the repository's archive, whatever else it
+holds (#890). When the archive is too large or holds much that is not wanted,
+more than 50 files are fetched together with the program git, if it is
+installed (\code{options(metacheck.use_git = FALSE)} for never).
 }
 \examples{
 \donttest{

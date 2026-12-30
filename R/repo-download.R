@@ -1684,6 +1684,155 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   files
 }
 
+# Many files of a GitHub or GitLab repository that is not fetched as one
+# archive, by one request with git. One request per file is about one file a
+# second: of the 10,000 files wanted from github.com/schminin/Ebola_data_Codex
+# (medrxiv 2026.12.22.26371140v1), too large for one archive, the time limit
+# left out most, while git sent them in under 20 seconds. Git first gets the
+# newest version of the repository without the content of any file
+# (`--filter=blob:none`), then the content of the wanted files, at most
+# `part_bytes` at a time so that what arrived is kept when the time is up.
+# `rel_paths` are the paths of the rows `row_idx` in the repository, `branch`
+# the branch (NULL for the default one), `header` a header with a key, and
+# `seconds()` the time left. Gives `files` with the location of each file that
+# arrived with its listed size; the others are left for the file-by-file
+# download, as all are when git is not installed or fails.
+# The repository's own settings are not followed: nothing in it is run, no
+# line endings are converted, no Git LFS file or submodule is fetched (as with
+# a file's raw address). The files are written under temporary names, so a name
+# this computer does not allow, or two names that differ only in capitals,
+# cause no mistake.
+.git_download_min <- 50L   # as in .archive_worth_it()
+.git_available <- function() {
+  isTRUE(getOption("metacheck.use_git", TRUE)) && nzchar(Sys.which("git")) &&
+    requireNamespace("processx", quietly = TRUE)
+}
+.download_git_to_cache <- function(files, row_idx, git_url, rel_paths, branch = NULL,
+                                   header = NULL, timeout_s = 120, seconds = function() Inf,
+                                   part_bytes = 100 * 1024^2, protocol = "https") {
+  dir <- tempfile("repo-git-")
+  dir.create(dir)
+  # (git makes its files read-only, which Windows deletes only with `force`)
+  on.exit(unlink(dir, recursive = TRUE, force = TRUE), add = TRUE)
+  settings <- c(core.longpaths = "true", core.symlinks = "false", core.autocrlf = "false",
+                core.hooksPath = file.path(dir, "none"), credential.helper = "",
+                gc.auto = "0", maintenance.auto = "false", advice.detachedHead = "false")
+  # a key goes in the environment, as other users can read a program's
+  # arguments, and only to the host of the repository
+  if (!is.null(header)) settings[[sprintf("http.%s/.extraHeader", sub("^(https?://[^/]+)/.*$", "\\1", git_url))]] <- header
+  env <- c("current", GIT_TERMINAL_PROMPT = "0", GCM_INTERACTIVE = "never", GIT_LFS_SKIP_SMUDGE = "1",
+           GIT_ALLOW_PROTOCOL = protocol, GIT_CONFIG_COUNT = as.character(length(settings)),
+           stats::setNames(names(settings), paste0("GIT_CONFIG_KEY_", seq_along(settings) - 1L)),
+           stats::setNames(unname(settings), paste0("GIT_CONFIG_VALUE_", seq_along(settings) - 1L)))
+  repo_dir <- file.path(dir, "r")
+  out <- file.path(dir, "out")
+  # stops with git's own message when git fails
+  git <- function(args, wd = repo_dir, stdin = NULL, bytes = 0) {
+    limit <- min(.zip_timeout_for_size(timeout_s, bytes), seconds())
+    if (limit <= 0) stop("no time left", call. = FALSE)
+    res <- processx::run("git", args, wd = wd, env = env, stdin = stdin, stdout = out,
+                         error_on_status = FALSE, timeout = limit, cleanup_tree = TRUE)
+    if (isTRUE(res$timeout)) stop(sprintf("git took longer than %d seconds", as.integer(ceiling(limit))), call. = FALSE)
+    if (!identical(res$status, 0L))
+      stop(utils::tail(c("git failed", grep("\\S", strsplit(res$stderr %||% "", "\r?\n")[[1]], value = TRUE)), 1),
+           call. = FALSE)
+    invisible(NULL)
+  }
+  # texts git separates with a zero byte, as names can hold any other character
+  read_out <- function() {
+    b <- readBin(out, "raw", file.size(out))
+    b[b == as.raw(0)] <- as.raw(1)
+    x <- strsplit(rawToChar(b), "\001", fixed = TRUE, useBytes = TRUE)[[1]]
+    Encoding(x) <- "UTF-8"
+    x
+  }
+  write_in <- function(x, end) {
+    f <- file.path(dir, "in")
+    writeBin(unlist(lapply(enc2utf8(x), function(t) c(charToRaw(t), end))), f)
+    f
+  }
+  err <- tryCatch({
+    git(c("clone", "--quiet", "--depth", "1", "--filter=blob:none", "--no-checkout", "--no-tags",
+          "--single-branch", "--template=", if (!is.null(branch)) c("--branch", branch),
+          "--", git_url, repo_dir), wd = dir)
+    info <- file.path(repo_dir, ".git", "info")
+    dir.create(info, showWarnings = FALSE)
+    writeLines("* -text -ident !eol !filter !working-tree-encoding", file.path(info, "attributes"))
+    git(c("ls-tree", "-r", "-z", "HEAD"))
+    tree <- read_out()
+    path <- sub("^[^\t]*\t", "", tree)
+    # "100644 blob <id>\t<path>"; not a symbolic link (120000) or submodule
+    is_file <- grepl("^100[0-7]{3} blob ", tree)
+    rel <- gsub("^/+", "", gsub("\\\\", "/", enc2utf8(rel_paths)))
+    at <- match(rel, ifelse(is_file, path, NA_character_), incomparables = NA)
+    todo <- which(!is.na(at))
+    if (!length(todo)) stop("none of the files are in the repository", call. = FALSE)
+    id <- sub("^[0-9]+ blob ([0-9a-f]+)\t.*$", "\\1", tree[at])
+    size <- as.numeric(files$file_size[row_idx])
+    size[is.na(size)] <- 0
+    git(c("read-tree", "HEAD"))
+    for (part in split(todo, cumsum(size[todo]) %/% part_bytes)) {
+      git(c("-c", "fetch.negotiationAlgorithm=noop", "fetch", "--quiet", "origin", "--no-tags",
+            "--no-write-fetch-head", "--recurse-submodules=no", "--filter=blob:none", "--stdin"),
+          stdin = write_in(unique(id[part]), as.raw(10)), bytes = sum(size[part]))
+      # prints "<temporary name>\t<path>" for each file
+      git(c("checkout-index", "--temp", "-z", "--stdin"),
+          stdin = write_in(unique(rel[part]), as.raw(0)), bytes = sum(size[part]))
+      made <- read_out()
+      src <- file.path(repo_dir, sub("\t.*$", "", made))[match(rel[part], sub("^[^\t]*\t", "", made))]
+      listed <- as.numeric(files$file_size[row_idx[part]])
+      ok <- !is.na(src) & file.exists(src) & (is.na(listed) | file.size(src) == listed)
+      # moved, which is faster than copying thousands of files; two rows can be
+      # the same file, whose second row copies the first
+      dest <- files$.cache_path[row_idx[part]]
+      for (folder in unique(dirname(dest[ok]))) dir.create(folder, showWarnings = FALSE, recursive = TRUE)
+      again <- ok & duplicated(src)
+      new <- ok & !again
+      half <- paste0(dest, ".part")
+      new[new] <- suppressWarnings(file.rename(src[new], half[new]))
+      new[new] <- suppressWarnings(file.rename(half[new], dest[new]))
+      for (k in which(ok & !new)) {
+        from <- if (again[k]) dest[match(src[k], src)] else src[k]
+        new[k] <- file.exists(from) && (identical(from, dest[k]) || .copy_into_place(from, dest[k]))
+      }
+      files$file_location[row_idx[part[new]]] <- dest[new]
+      unlink(src[!is.na(src) & !new], force = TRUE)
+    }
+    NULL
+  }, error = function(e) conditionMessage(e))
+  if (!is.null(err)) message(sprintf("Download with git failed (%s): %s", git_url, sub("\n.*", "", err)))
+  files
+}
+
+# Where git gets the repository a file is in, for rows of `files` from GitHub
+# or GitLab: list(url, branch, header, path), or NULL for any other host.
+# A key is sent as git expects it, as the password of a fixed user name.
+.git_source <- function(files, idx) {
+  repo <- files$repo_url[idx[1]] %||% ""
+  path <- as.character((files$file_path %||% files$file_name)[idx])
+  basic <- function(user, key) {
+    if (!nzchar(key %||% "")) return(NULL)
+    # (base64_enc() breaks a long text into lines, which GitHub answers with 400)
+    paste("Authorization: Basic", gsub("\\s", "", jsonlite::base64_enc(charToRaw(paste0(user, ":", key)))))
+  }
+  if (.url_host_is(sub("^(?!https?://)", "https://", repo, perl = TRUE), "gitlab.com")) {
+    name <- tryCatch(.gitlab_repo_path(repo), error = \(e) NULL)
+    if (is.null(name)) return(NULL)
+    key <- tryCatch(.key_use("gitlab", check = .gitlab_key_check), error = \(e) "")
+    return(list(url = sprintf("https://gitlab.com/%s.git", name), branch = NULL,
+                header = basic("oauth2", key), path = path))
+  }
+  # the address of each file names the repository, also of one behind an OSF
+  # project; such a file's path is the one in its address
+  raw <- .github_raw_parts(files$file_url[idx])
+  own <- .url_host_is(sub("^(?!https?://)", "https://", repo, perl = TRUE), "github.com")
+  name <- if (own) tryCatch(.github_repo_name(repo), error = \(e) NULL) else raw$repo[1]
+  if (is.null(name) || is.na(name)) return(NULL)
+  key <- tryCatch(.key_use("github", check = .github_key_check), error = \(e) "")
+  list(url = sprintf("https://github.com/%s.git", name), branch = if (!own) raw$ref[1],
+       header = basic("x-access-token", key), path = if (own) path else raw$path)
+}
+
 # Copy `src` to `dest` through "<dest>.part", so an interrupted copy leaves no
 # partial file at `dest` for the next run to reuse as complete (U203).
 .copy_into_place <- function(src, dest) {
@@ -1715,6 +1864,10 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # are used up, the files not yet fetched are left out and reported with that
 # reason, as the files over the byte budget are, and the check goes on with
 # the files it has. A request that is under way is not cut short.
+# All repositories of one paper together get .download_paper_factor times
+# that: three large repositories each used their own 14 minutes, and the
+# check was stopped from outside at 70 (medRxiv 2026.12.22.26371140v1).
+.download_paper_factor <- 2
 .download_time_limit <- function() {
   minutes <- suppressWarnings(as.numeric(getOption("metacheck.max_download_time", 15)))
   if (length(minutes) != 1L || is.na(minutes) || minutes < 0) minutes <- 15
@@ -1764,24 +1917,36 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 }
 
 # Images, sound, video and documents, by the extension of their names: the
-# files a host that sends files one by one does not give a run of the code
-# unless the code names them (.run_download_want()), and that are not stored
-# unless the code reads them (repo_files_to_store()).
+# files that are not stored unless the code reads them (repo_files_to_store()),
+# and that a folder named in the code does not bring in (.repro_named_files()).
 .media_file_re <- paste0("\\.(png|jpe?g|gif|bmp|svg|eps|ps|ico|webp|heic|",
                          "wav|mp3|flac|ogg|m4a|aac|mp4|avi|mov|mkv|wmv|webm|",
                          "pdf|docx?|pptx?|odt|odp|key|pages)$")
 
-# The files of a listing a run of the code could need: every file, except
-# images, sound, video and documents that hosts send one by one, since there each
-# such file is a request of its own and a script rarely reads one; a script that
-# names one gets it from reproducibility_check() before the run. From a host that
-# download_repo_files() fetches as one archive of the whole repository (GitHub,
-# GitLab, Dryad), every file is kept: its bytes arrive anyway (#568). renv's own
+# The files of a listing to download first when the code will be run. From a
+# repository that download_repo_files() fetches as one archive (GitHub, GitLab,
+# Dryad, within the size limit of .archive_size_refusal()): every file, as its
+# bytes arrive anyway (#568). From any other, where each file is a request of
+# its own: only the files the checks download themselves (.check_download_kinds())
+# and settings files (.settings_file_re). What else the code names, by file,
+# extension or folder, reproducibility_check() fetches before the run
+# (.repro_named_files()), and a file a script then looks for in vain after it
+# (.repro_fetch_unopened()). Every file but images, sound, video and documents
+# was asked for before: of two GitHub repositories too large for one archive
+# that was 3,516 MB in 19,076 files, mostly logs of language models, where the
+# checks need 168 MB in 7,417 (medRxiv 2026.12.22.26371140v1). renv's own
 # library and folders of installed software such as node_modules are left out,
 # as in code_check (#920). The size limits of download_repo_files() still apply.
-.run_download_want <- function(files) {
+#
+# With `sampled = TRUE`, the tables of a group of similar files (one per
+# participant, say) are not asked for: data_check looks at three of them first,
+# and fetches the others only when these differ (.data_sample_similar(), #864).
+# Asked for here, they were all fetched before it looked. A script gets the
+# files it names before the run, as above. Not for a repository that is
+# fetched as one archive, which brings them anyway, nor for a settings file, in
+# which code_check looks for keys.
+.run_download_want <- function(files, max_download_size = 500, sampled = FALSE) {
   if (is.null(files) || !nrow(files)) return(logical(0))
-  media <- grepl(.media_file_re, files$file_name %||% "", ignore.case = TRUE)
   # a GitHub repository linked to an OSF project is fetched as one archive too,
   # known by its files' addresses (#675)
   repo <- as.character(files$repo_url %||% rep("", nrow(files)))
@@ -1794,13 +1959,38 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
     doi <- tryCatch(.dryad_doi(r), error = \(e) NA_character_)
     length(doi) == 1 && !is.na(doi) && nzchar(doi)
   }, logical(1), USE.NAMES = FALSE)]
+  linked_github <- grepl("^https?://raw\\.githubusercontent\\.com/", files$file_url %||% "",
+                         ignore.case = TRUE)
   whole_archive <- grepl("github\\.com|gitlab\\.com|datadryad\\.org", repo, ignore.case = TRUE) |
-    repo %in% dryad |
-    grepl("^https?://raw\\.githubusercontent\\.com/", files$file_url %||% "",
-          ignore.case = TRUE)
-  (!media | whole_archive) & !.in_renv_folder(files) &
-    !.in_installed_software_rows(files)
+    repo %in% dryad | linked_github
+  # too large for one archive: its files are fetched one by one. Without sizes
+  # it is not known here, and the archive is not used either.
+  key <- paste(repo, linked_github, sep = "\r")
+  for (k in unique(key[whole_archive])) {
+    rows <- which(key == k)
+    size <- .archive_size_estimate(files[rows, , drop = FALSE], repo[rows[1]])
+    if (!is.na(size) && !is.na(.archive_size_refusal(size, max_download_size, 1024 * 1024)))
+      whole_archive[rows] <- FALSE
+  }
+  name <- as.character(files$file_name %||% basename(files$file_path))
+  settings <- grepl(.settings_file_re, name, ignore.case = TRUE)
+  want <- (whole_archive | .check_download_kinds(files) > 0L | settings) &
+    !.in_renv_folder(files) & !.in_installed_software_rows(files)
+  if (isTRUE(sampled) && .sample_similar_on()) {
+    rows <- which(want & !whole_archive & !settings & .is_sampled_kind(files))
+    want[rows[.in_similar_group(files, rows)]] <- FALSE
+  }
+  want
 }
+
+# Settings files, by name: a script can need one, and keys are often kept in
+# one (.key_scan_repo_files()). Metacheck's file types class most of them as
+# materials ("settings.ini", ".env") or as data ("config.json").
+.settings_file_re <- paste0(
+  "^\\.(env|renviron|rprofile|netrc|npmrc|pypirc|pgpass|git-credentials)([.].+)?$|",
+  "[.](env|ini|cfg|conf|config|properties|toml|ya?ml|netrc|pem|ppk)$|",
+  "^(config|settings|secrets?|credentials?|api[-_ ]?keys?)([-_.][^.]*)?([.](json|txt|xml))?$|",
+  "^id_(rsa|dsa|ecdsa|ed25519)$")
 
 # The files of a listing that count for a repository's download budget: the
 # kinds the checks download, judged by name only, so that every check, in any
@@ -1828,38 +2018,48 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 # Kept for the session per listing: download_repo_files() asks for it in each
 # call, code_check makes about ten, and sorting repo_from_hell's 10,158
 # entries takes 5 seconds.
+# `max_download_size` decides which repositories fit in one archive
+# (.run_download_want()).
 .budget_group_memo <- new.env(parent = emptyenv())
-.budget_group <- function(listing) {
+.budget_group <- function(listing, max_download_size = 500) {
   if (is.null(listing) || !nrow(listing)) return(integer(0))
   name <- as.character(listing$file_name %||% basename(listing$file_path))
   path <- as.character(listing$file_path %||% name)
   similar <- as.character(listing$similar_to %||% rep(NA_character_, nrow(listing)))
   key <- digest::digest(list(name, path, as.character(listing$repo_url),
-                             as.character(listing$file_url), .download_for_run(), similar),
+                             as.character(listing$file_url), .download_for_run(), similar,
+                             if (.download_for_run()) list(max_download_size, listing$file_size, listing$repo_size)),
                         algo = "sha1")
   if (!is.null(.budget_group_memo[[key]])) return(.budget_group_memo[[key]])
-  type <- data_classify_files(name, path, group = listing$repo_url)
-  ext <- tolower(tools::file_ext(name))
-  first <- (!is.na(code_lang(name)) & !type %in% "output") |
-    (type %in% "documentation" & .data_doc_role(name) %in% c("codebook", "readme"))
-  second <- type %in% c("code", "output") | (type %in% "data" & data_format(ext) %in% "tabular")
-  counted <- first | second |
-    grepl("[.](txt|iqdat|html?)$", name, ignore.case = TRUE) |
-    .is_readable_archive(name)
+  kinds <- .check_download_kinds(listing)
   # A file taken to be like a sampled one (`similar_to`, #864) is not
   # downloaded, so it does not count: in 9msby_v3 the 714 zips repo_check
   # did not open (recordings, which no check reads; without sampling their
   # files are in the listing in their place) took the room of two tables of
   # 41 and 65 MB. A zip data_check downloads after all, when its own sample
   # disagrees, comes from what is left.
-  counted <- counted & is.na(similar)
-  if (.download_for_run()) counted <- counted | .run_download_want(listing)
+  counted <- kinds > 0L & is.na(similar)
+  if (.download_for_run()) counted <- counted | .run_download_want(listing, max_download_size)
   counted <- counted & !.in_renv_folder(listing) & !.in_installed_software_rows(listing)
-  group <- unname(ifelse(!counted, 0L, ifelse(first, 1L, ifelse(second, 2L, 3L))))
+  group <- unname(ifelse(!counted, 0L, ifelse(kinds > 0L, kinds, 3L)))
   .budget_group_memo[[key]] <- group
   group
 }
 .budget_counted <- function(listing) .budget_group(listing) > 0L
+
+# The kinds of files the checks download, by name only: the groups 1, 2 and 3
+# of .budget_group(), 0 for a file no check downloads
+.check_download_kinds <- function(listing) {
+  name <- as.character(listing$file_name %||% basename(listing$file_path))
+  path <- as.character(listing$file_path %||% name)
+  type <- data_classify_files(name, path, group = listing$repo_url)
+  ext <- tolower(tools::file_ext(name))
+  first <- (!is.na(code_lang(name)) & !type %in% "output") |
+    (type %in% "documentation" & .data_doc_role(name) %in% c("codebook", "readme"))
+  second <- type %in% c("code", "output") | (type %in% "data" & data_format(ext) %in% "tabular")
+  third <- grepl("[.](txt|iqdat|html?)$", name, ignore.case = TRUE) | .is_readable_archive(name)
+  unname(ifelse(first, 1L, ifelse(second, 2L, ifelse(third, 3L, 0L))))
+}
 
 # The bytes a repository's download folder holds (`dir`, from
 # .repo_cache_subdir()): every file, hidden ones included. Files unpacked from
@@ -1952,7 +2152,7 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
   url_col <- L$file_url %||% rep(NA_character_, n)
   has_target <- (!is.na(url_col) & nzchar(url_col)) | is_mem
   restricted <- (L$file_restricted %||% rep(FALSE, n)) %in% TRUE
-  group <- .budget_group(L)
+  group <- .budget_group(L, max_download_size)
   ok <- has_target & !restricted & !is.na(size) & size <= max_file_size * mb &
     group > 0L
   pick <- logical(n)
@@ -2060,8 +2260,12 @@ repo_cache_clear <- function(repo_url = NULL, quiet = FALSE) {
 #' reported like the files over the budget. With more than 100 files to fetch
 #' one by one, code, readmes and codebooks are asked for first, then tables of
 #' data, then the rest, so that the files left out are those the checks need
-#' least. From GitHub and GitLab, more than 500 wanted files are fetched as
-#' the repository's archive, whatever else it holds (#890).
+#' least. All repositories of one paper together (the rows of `files` with the
+#' same `paper_id`) may take twice that time. From GitHub and GitLab, more than
+#' 500 wanted files are fetched as the repository's archive, whatever else it
+#' holds (#890). When the archive is too large or holds much that is not wanted,
+#' more than 50 files are fetched together with the program git, if it is
+#' installed (`options(metacheck.use_git = FALSE)` for never).
 #'
 #' @param files a data.frame of files (as returned by `repo_check()`'s
 #'   `table`): needs `repo_url`, `file_url`, and `file_path` or `file_name`
@@ -2243,22 +2447,39 @@ download_repo_files <- function(files,
   # `refused_time`, like a file over the byte budget.
   time_limit <- .download_time_limit()
   clock <- .download_clock()
+  # All repositories of one paper share a limit too. A repository of several
+  # papers counts for each, and stops only when none of them has time left.
+  # Rows without a paper have the limit per repository only.
   clock_key <- function(repo) paste0("repo:", repo)
+  repo_papers <- if ("paper_id" %in% names(files))
+    lapply(split(as.character(files$paper_id), files$repo_url), \(p) unique(p[!is.na(p)])) else list()
+  paper_keys <- function(repo) {
+    p <- if (repo %in% names(repo_papers)) repo_papers[[repo]]
+    if (length(p)) paste0("paper:", p) else character(0)
+  }
+  paper_limit <- time_limit * .download_paper_factor
+  time_left_paper <- function(repo) {
+    keys <- paper_keys(repo)
+    if (!length(keys)) return(Inf)
+    max(vapply(keys, \(k) paper_limit - (clock[[k]] %||% 0), numeric(1)))
+  }
   time_left <- function(repo) {
     if (!is.finite(time_limit)) return(Inf)
-    time_limit - (clock[[clock_key(repo)]] %||% 0)
+    min(time_limit - (clock[[clock_key(repo)]] %||% 0), time_left_paper(repo))
   }
   time_spend <- function(repo, since, share = 1) {
     secs <- as.numeric(difftime(Sys.time(), since, units = "secs")) * share
-    for (r in unique(repo)) {
-      key <- clock_key(r)
+    for (key in unlist(lapply(unique(repo), \(r) c(clock_key(r), paper_keys(r))))) {
       clock[[key]] <- (clock[[key]] %||% 0) + secs
     }
     invisible(NULL)
   }
-  refused_time <- sprintf(
-    "it was not downloaded, because the %s minutes for downloading the files of one repository were used up (options(metacheck.max_download_time))",
-    .cap_num(round(time_limit / 60, 1)))
+  # which of the two limits left a repository's files out
+  time_reasons <- sprintf(
+    "it was not downloaded, because the %s minutes for downloading the files of %s were used up (options(metacheck.max_download_time))",
+    vapply(round(c(time_limit, paper_limit) / 60, 1), .cap_num, character(1)),
+    c("one repository", "all repositories of one paper"))
+  refused_time <- function(repo) time_reasons[[if (time_left_paper(repo) <= 0) 2L else 1L]]
   # Individual files skipped because they exceed max_file_size (the repo is still
   # downloaded — only these files are left out). Recorded for reporting. Moved
   # up here (was previously defined just before the has_url loop below) so the
@@ -2476,7 +2697,7 @@ download_repo_files <- function(files,
         idx <- to_fetch[files$archive_url[to_fetch] == arc]
         # no time left for this repository (#839)
         if (time_left(repo) <= 0) {
-          files$.limit_refused[idx] <- refused_time
+          files$.limit_refused[idx] <- refused_time(repo)
           next
         }
         arc_t0 <- Sys.time()
@@ -2597,7 +2818,7 @@ download_repo_files <- function(files,
           if (!isTRUE(row$ok[[1]]) || is.na(row$path[[1]])) {
             # not asked for, because the repository's time was used up (#839)
             if (identical(row$error[[1]], .download_time_error)) {
-              files$.limit_refused[k] <- refused_time
+              files$.limit_refused[k] <- refused_time(repo)
               next
             }
             # a file whose path would leave its folder ("../escape.txt") is
@@ -3076,6 +3297,39 @@ download_repo_files <- function(files,
                   expected_files = suppressWarnings(max(as.numeric(files$storage_n[ridx]), na.rm = TRUE)))
     }
 
+    # ── GitHub and GitLab: the wanted files with git ─────────────────────────
+    # What the archives left: a repository too large for one, or with only a
+    # part of its files wanted. More than .git_download_min files are fetched
+    # by one request with git (.download_git_to_cache()). A file of unknown size
+    # is not, as its bytes could not be held to its limit.
+    if (length(remaining) > .git_download_min && .git_available()) {
+      by_git <- remaining[is.na(files$.byte_cap[remaining])]
+      raw <- .github_raw_parts(files$file_url[by_git])
+      own <- grepl("(^|[/.])(github|gitlab)\\.com/", files$repo_url[by_git], ignore.case = TRUE)
+      key <- ifelse(own, files$repo_url[by_git],
+                    ifelse(is.na(raw$repo), NA, paste(files$repo_url[by_git], raw$repo, raw$ref, sep = "\r")))
+      for (k in unique(key[!is.na(key)])) {
+        ridx <- by_git[key %in% k]
+        repo <- files$repo_url[ridx[1]]
+        if (length(ridx) <= .git_download_min || time_left(repo) <= 0) next
+        # most needed first, as in the file-by-file loop below
+        ridx <- ridx[order(.download_priority(files[ridx, , drop = FALSE]))]
+        from <- .git_source(files, ridx)
+        if (is.null(from)) next
+        message(sprintf("Downloading %d files of %s with git...", length(ridx), repo))
+        t0 <- Sys.time()
+        # half of the time at most, so that when git does not get on, some is
+        # left to fetch files one by one
+        end <- t0 + time_left(repo) / 2
+        files$file_location[ridx] <- NA_character_
+        files <- .download_git_to_cache(files, ridx, from$url, from$path, branch = from$branch,
+                                        header = from$header, timeout_s = zip_timeout_s,
+                                        seconds = function() as.numeric(end - Sys.time(), units = "secs"))
+        time_spend(repo, t0)
+        remaining <- setdiff(remaining, ridx[!is.na(files$file_location[ridx])])
+      }
+    }
+
     # ── File-by-file for ResearchBox / zip fallbacks ────────────────────────────
     if (length(remaining) > 0) {
       if (is.null(pb)) {
@@ -3115,7 +3369,7 @@ download_repo_files <- function(files,
       for (group_rows in parallel_groups) {
         if (length(group_rows) == 0) next
         late <- vapply(files$repo_url[group_rows], \(r) time_left(r) <= 0, logical(1))
-        files$.limit_refused[group_rows[late]] <- refused_time
+        files$.limit_refused[group_rows[late]] <- vapply(files$repo_url[group_rows[late]], refused_time, character(1))
         if (!is.null(pb)) for (k in which(late)) pb$tick()
         group_rows <- group_rows[!late]
         if (length(group_rows) == 0) next
@@ -3144,7 +3398,7 @@ download_repo_files <- function(files,
       for (i in remaining_seq) {
         # no time left for this file's repository (#839)
         if (time_left(files$repo_url[i]) <= 0) {
-          files$.limit_refused[i] <- refused_time
+          files$.limit_refused[i] <- refused_time(files$repo_url[i])
           if (!is.null(pb)) pb$tick()
           next
         }
@@ -3203,14 +3457,18 @@ download_repo_files <- function(files,
 
   # Report the files left out because a repository's time was used up (#839),
   # as the files left out by the byte budget are reported.
-  timed_out <- files$.limit_refused %in% refused_time & is.na(files$file_location)
+  timed_out <- files$.limit_refused %in% time_reasons & is.na(files$file_location)
   for (repo in unique(files$repo_url[timed_out])) {
-    n_late <- sum(timed_out & files$repo_url %in% repo)
+    late <- timed_out & files$repo_url %in% repo
+    n_late <- sum(late)
+    by_paper <- any(files$.limit_refused[late] %in% time_reasons[[2]])
     msg <- sprintf(
       paste0("Repository %s: %d file%s not downloaded, because the %s minutes for ",
-             "downloading the files of one repository were used up. Raise ",
+             "downloading the files of %s were used up. Raise ",
              "`options(metacheck.max_download_time = )` to include more."),
-      repo, n_late, plural(n_late), .cap_num(round(time_limit / 60, 1)))
+      repo, n_late, plural(n_late),
+      .cap_num(round((if (by_paper) paper_limit else time_limit) / 60, 1)),
+      if (by_paper) "all repositories of one paper" else "one repository")
     .cap_report(msg)
     gated <- rbind(gated, data.frame(repo_url = repo, message = msg,
                                      stringsAsFactors = FALSE))
