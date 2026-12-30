@@ -73,7 +73,8 @@ your own computer with Ollama (\code{client = "ollama"}, \verb{http://localhost:
 see \code{\link[=regcheck_start_local]{regcheck_start_local()}}), so the text only goes to the Ollama server
 you use. Set \code{client} to \code{"openai"}, \code{"claude"}, \code{"deepseek"} or \code{"qwen"}
 to use the public RegCheck server instead; note that this sends the full
-paper and registration text to that server and to the provider of the model.
+paper and registration text to that server and to the provider of the model,
+and always also to OpenAI, whose embedding model finds the passages.
 The report is then kept in your RegCheck account, visible only to you; the
 message at the start gives its address, where you can also delete it.
 
