@@ -33,16 +33,23 @@ from pathlib import Path
 from typing import Any
 
 
+def _v1(url: str) -> str:
+    url = url.rstrip("/")
+    return url if url.endswith("/v1") else url + "/v1"
+
+
 def _use_ollama() -> None:
-    url = (os.environ.get("OLLAMA_BASE_URL") or "http://localhost:11434").rstrip("/")
-    if not url.endswith("/v1"):
-        url += "/v1"
+    url = _v1(os.environ.get("OLLAMA_BASE_URL") or "http://localhost:11434")
+    key = os.environ.get("OLLAMA_API_KEY") or "ollama"  # Ollama itself asks no key
+    # the embedding model may be in another Ollama, which never gets the key
+    # of the first one
+    embedding_url = _v1(os.environ.get("OLLAMA_EMBEDDING_BASE_URL") or url)
     os.environ.update({
         "GPUSTACK_BASE_URL": url,
-        "GPUSTACK_API_KEY": "ollama",
+        "GPUSTACK_API_KEY": key,
         "GPUSTACK_MODEL": os.environ.get("OLLAMA_MODEL") or "llama3.2",
-        "EMBEDDINGS_BASE_URL": url,
-        "EMBEDDINGS_API_KEY": "ollama",
+        "EMBEDDINGS_BASE_URL": embedding_url,
+        "EMBEDDINGS_API_KEY": key if embedding_url == url else "ollama",
         "EMBEDDINGS_MODEL": os.environ.get("OLLAMA_EMBEDDING_MODEL") or "nomic-embed-text-v2-moe",
     })
 
