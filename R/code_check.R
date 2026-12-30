@@ -537,7 +537,7 @@ code_lang <- function(file_name) {
   # When the code will run, this first download also fetches what the run needs
   # (data, models, configuration), so no host is asked for the repository twice
   # (see .download_for_run())
-  if (.download_for_run()) is_candidate <- is_candidate | .run_download_want(all_files)
+  if (.download_for_run()) is_candidate <- is_candidate | .run_download_want(all_files, max_download_size, sampled = TRUE)
   # A row has a real file_url, OR (for a member of a zip repo_check's own peek
   # already expanded) an archive_url + archive_member pair instead --
   # download_repo_files() fetches that member on its own via a byte-range
@@ -3108,6 +3108,8 @@ code_packages <- function(packages) {
 # export(), fwrite(), and a download (download.file(), curl_download()).
 # Python: pandas' to_<format> (to_csv, to_excel, ...), numpy's save/savetxt/
 # savez, pickle's and json's dump, matplotlib's savefig, polars' and pyarrow's
+# (not the to_<something> that only converts, .py_convert_calls: the file in
+# `gpd.read_file("tracts.geojson").to_crs(3857)` was taken as written),
 # write_<format>, and a download (urlretrieve(), wget.download(),
 # download_file()); open(..., "w") is decided by its mode (.py_open_writes()).
 # MATLAB: save, writetable/writematrix/writecell, csvwrite, dlmwrite,
@@ -3115,10 +3117,14 @@ code_packages <- function(packages) {
 # delimited/excel, outsheet, graph export, esttab/estout/outreg2, putexcel set.
 # SAS: PROC EXPORT, ODS ... FILE=. The Stata, MATLAB and SAS ones are new
 # (#648): a file a .do or .m file writes was reported as missing.
+.py_convert_calls <- c("crs", "epsg", "wkt", "wkb", "numpy(?:_array)?", "array", "list", "dict", "records", "tuple",
+  "frame", "series", "pandas", "dataframe", "xarray", "arrow", "polars", "datetime", "pydatetime", "timedelta",
+  "pytimedelta", "timestamp", "period", "numeric", "string", "categorical", "flat_index", "dense", "coo", "csr",
+  "csc", "tensor", "torch", "device", "undirected", "directed")
 .code_write_calls <- list(
   R = c("write[\\._][A-Za-z\\._0-9]*", "saveRDS", "save", "save\\.image", "ggsave", "export", "fwrite",
         "download\\.file", "curl_download"),
-  Python = c("to_[A-Za-z_0-9]+", "savetxt", "savefig", "dump", "save", "savez(?:_compressed)?",
+  Python = c(paste0("to_(?!(?:", paste(.py_convert_calls, collapse = "|"), ")\\b)[A-Za-z_0-9]+"), "savetxt", "savefig", "dump", "save", "savez(?:_compressed)?",
              "write_[a-z_]+", "urlretrieve", "wget\\.download", "download_file"),
   MATLAB = c("save", "writetable", "writematrix", "writecell", "csvwrite", "dlmwrite", "xlswrite",
              "saveas", "exportgraphics", "imwrite", "websave")

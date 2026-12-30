@@ -693,6 +693,11 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     code_txt <- unlist(lapply(code_locs, function(f) tryCatch(read_once(f), error = function(e) character(0))))
     if (any(.repro_fetchable(structure_df))) {
       named <- .repro_named_files(structure_df, code_txt)
+      # of many files that may be a program's records of its own runs, a few first
+      structure_df <- .repro_leave_out_records(structure_df, named, function(rows)
+        .repro_fetch_files(structure_df, seq_len(nrow(structure_df)) %in% rows, max_file_size,
+                           max_download_size, cache, skip_on_api_limit)$file_location[rows])
+      named <- named & .repro_fetchable(structure_df)
       if (any(named)) {
         message("[repro] fetching ", sum(named), " file(s) the code names that were not downloaded")
         structure_df <- .repro_fetch_files(structure_df, named, max_file_size, max_download_size,
@@ -705,6 +710,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       others_in <- others_in[, cols, drop = FALSE]
       others_in$file_location <- NA_character_
       named <- .repro_named_files(others_in, code_txt, by_extension = FALSE)
+      others_in <- .repro_leave_out_records(others_in, named, function(rows)
+        .repro_fetch_files(others_in, seq_len(nrow(others_in)) %in% rows, max_file_size,
+                           max_download_size, cache, skip_on_api_limit)$file_location[rows])
+      named <- named & .repro_fetchable(others_in)
       if (any(named)) {
         message("[repro] fetching ", sum(named), " file(s) the code names from deposits that are not this paper's")
         others_in <- .repro_fetch_files(others_in, named, max_file_size, max_download_size,
@@ -1989,7 +1998,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     #    on runs_as_r (not `parses`): a sniffed file (#394/#396) "parses" for
     #    the runnable/traffic-light bookkeeping above, but it is still not R
     #    and must not actually be handed to callr/Docker to execute.
-    parses_named <- stats::setNames(runs_as_r & is.na(sniff_type), r_files$file_name)
+    # Nor is a script that needs files left out as a program's records.
+    r_needs_left_out <- .repro_needs_left_out(structure_df, code_text_list, "R")
+    r_held <- r_files$file_name %in% r_needs_left_out$script
+    parses_named <- stats::setNames(runs_as_r & is.na(sniff_type) & !r_held, r_files$file_name)
     # A file predicted to be missing does not stop a script from being run: the
     # prediction is often wrong (a read inside if (file.exists()), a name built at
     # run time), and running the script gives its real outcome and error.
@@ -2003,7 +2015,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # and is recorded as `run_by_source`. See .repro_run_by_source() for when
     # a sourced script still runs on its own.
     # A test is not run, so what it sources is not run by it either.
-    can_run <- stats::setNames(runs_as_r & !sniff_type %in% "not_analysis", r_files$file_name)
+    can_run <- stats::setNames(runs_as_r & !sniff_type %in% "not_analysis" & !r_held, r_files$file_name)
     run_by_source <- .repro_run_by_source(order_tbl, can_run)
     if (length(run_by_source))
       .dbg("run only through source(): ", paste(sprintf("%s (by %s)", names(run_by_source),
@@ -2407,7 +2419,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # downloaded), then a message, a reason and a group for every script: the
     # same step as for Python below (.repro_relabel_outcomes()).
     r_relabelled <- .repro_relabel_outcomes(run_results, code_text_list, "R", sandbox, structure_df,
-                                            sandbox_root, from_report)
+                                            sandbox_root, from_report, r_needs_left_out)
     run_results <- r_relabelled$run_results
     r_not_downloaded <- r_relabelled$not_downloaded
     r_lfs_stopped <- r_relabelled$lfs_stopped
@@ -3490,8 +3502,11 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       if (!isTRUE(install_missing)) py_failed_deps <- py_install_deps$package
     }
 
-    py_parses_named <- stats::setNames(py_parses & !py_not_analysis & !py_server & !py_not_read & !py_empty,
-                                       py_files$file_name)
+    # as for R: a script that needs files left out as a program's records is not run
+    py_needs_left_out <- .repro_needs_left_out(structure_df, py_code_text_list, "Python")
+    py_held <- py_files$file_name %in% py_needs_left_out$script
+    py_parses_named <- stats::setNames(py_parses & !py_not_analysis & !py_server & !py_not_read & !py_empty &
+                                         !py_held, py_files$file_name)
     py_run_order_names <- py_order_tbl$file_name[order(py_order_tbl$order)]
     # A module other files import is not run on its own (see
     # .repro_py_imported()), like an R script another script source()s.
@@ -3499,7 +3514,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # a file that does not parse keeps that outcome: it cannot run when imported either
     py_imported <- py_imported[names(py_imported) %in% py_files$file_name[py_parses & !py_not_read]]
     # a test is not run, so a module only a test imports is not run by it
-    py_imported <- lapply(py_imported, setdiff, py_files$file_name[py_not_analysis])
+    py_imported <- lapply(py_imported, setdiff, py_files$file_name[py_not_analysis | py_held])
     py_imported <- py_imported[lengths(py_imported) > 0]
     if (length(py_imported))
       .dbg("[repro/py] imported by other files, not run on their own: ",
@@ -3658,7 +3673,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       # the outcomes that say nothing about the code, and a message, a reason
       # and a group for every script, as for R above (.repro_relabel_outcomes())
       py_relabelled <- .repro_relabel_outcomes(py_run_results, py_code_text_list, "Python", sandbox,
-                                               structure_df, sandbox_root, from_report)
+                                               structure_df, sandbox_root, from_report, py_needs_left_out)
       py_run_results <- py_relabelled$run_results
       py_not_downloaded <- py_relabelled$not_downloaded
       py_lfs_stopped <- py_relabelled$lfs_stopped

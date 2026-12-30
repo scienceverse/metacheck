@@ -542,38 +542,221 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
 
 # The rows of a repository listing (data_check's `structure`) that are not on
 # disk but can be fetched: a file address, or an archive and the member in it.
+# Not a file left out as a program's record (.repro_leave_out_records()).
 .repro_fetchable <- function(structure_df) {
   if (is.null(structure_df) || !nrow(structure_df)) return(logical(0))
   loc <- structure_df$file_location %||% rep(NA_character_, nrow(structure_df))
   url <- structure_df$file_url %||% rep(NA_character_, nrow(structure_df))
+  left_out <- structure_df$left_out %||% rep(NA_character_, nrow(structure_df))
   arc <- structure_df$archive_url %||% rep(NA_character_, nrow(structure_df))
   mem <- structure_df$archive_member %||% rep(NA_character_, nrow(structure_df))
-  (is.na(loc) | !nzchar(loc)) &
+  (is.na(loc) | !nzchar(loc)) & is.na(left_out) &
     ((!is.na(url) & nzchar(url)) | (!is.na(arc) & nzchar(arc) & !is.na(mem)))
 }
 
 # Before a run: the files the repository lists, but that were not downloaded,
 # which the code names, by file name, or by extension in a pattern such as
-# `list.files(pattern = "\\.wav$")` or `glob("*.tif")`. The first download leaves
-# out images, sound, video and documents from hosts that send files one by one
-# (see .run_download_want()); a script that reads one gets it here (#568).
+# `list.files(pattern = "\\.wav$")` or `glob("*.tif")`, or by the folder they are
+# in, in `list.files("data/raw")` (.repro_code_folders()). The first download
+# leaves out the files no check reads from repositories that send files one by
+# one (see .run_download_want()); a script that reads one gets it here (#568).
+# A folder brings in no images, sound, video or documents: they must be named.
+# A named file brings in those with the same name and another extension beside
+# it, such as the parts of a shapefile, and a named folder such as
+# "regions.gdb" all files in it.
 # With `by_extension = FALSE` only names count: for the files of deposits that
 # are not the paper's own (#648), where a pattern such as "\\.csv$" fetched all
 # 1,327 files of another team's repository (10.1101/2026.11.02.26367118).
 # A file the code names only where it saves a file is not fetched: it is made
 # by the code (.repro_code_names()).
+# Of many files that are only a program's records of its own runs, a few are
+# fetched and the others left out (.repro_leave_out_records()).
+# Of a group of similar tables only a sample is downloaded before
+# (.run_download_want()). When the code lists files in any way, all are fetched
+# here: a script would find the three of the sample and take them for all, which
+# gives wrong results and no error. A script that names a table some other way
+# stops on it, and gets it after the run.
 .repro_named_files <- function(structure_df, code_text, by_extension = TRUE) {
   want <- .repro_fetchable(structure_df)
   if (!any(want) || !length(code_text)) return(want)
   base <- basename(gsub("\\\\", "/", .utf8_lines(structure_df$file_name)))
+  repo <- as.character(structure_df$repo_url %||% rep("", length(base)))
+  found <- .repro_code_name_hits(base[want], code_text, by_extension)
   named <- logical(length(base))
-  named[want] <- .repro_code_names(base[want], code_text, by_extension)
+  named[want] <- found$by_name | found$by_extension
+  if (any(want & !named) && .repro_lists_files(code_text)) {
+    rows <- which(want & !named)
+    named[rows[.is_sampled_kind(structure_df[rows, , drop = FALSE])]] <- TRUE
+  }
+  if (isTRUE(by_extension) && any(want & !named)) {
+    path <- tolower(gsub("\\\\", "/", .utf8_lines(structure_df$file_path %||% structure_df$file_name)))
+    # The other files of a data set kept in several: the code names "roads.shp"
+    # and the reader opens roads.dbf and roads.shx beside it. Also when the
+    # named file is on disk already, and only for files that are not media.
+    media <- grepl(.media_file_re, base, ignore.case = TRUE)
+    have <- !want & !is.na(structure_df$file_location %||% NA_character_)
+    if (any(have)) {
+      hits <- .repro_code_name_hits(base[have], code_text, by_extension)
+      have[have] <- hits$by_name | hits$by_extension
+    }
+    set <- paste(repo, sub("[.][^/]*$", "", path), sep = "\r")
+    named <- named | (want & !media & set %in% set[(named | have) & !media])
+    dir <- paste0("/", ifelse(grepl("/", path, fixed = TRUE), sub("/[^/]*$", "", path), ""), "/")
+    # A folder with an extension that the code names is one data set
+    # (st_read("regions.gdb"), open_zarr("x.zarr"))
+    parts <- unique(unlist(strsplit(unique(dir[want & !named]), "/", fixed = TRUE)))
+    parts <- parts[grepl("[^.][.][a-z][a-z0-9]{1,7}$", parts) & !grepl("[.](zip|tar|gz|tgz)$", parts)]
+    sets <- parts[.repro_code_names(parts, code_text, by_extension = FALSE)]
+    in_folder <- function(f) want & !media & grepl(paste0("/", f, "/"), dir, fixed = TRUE)
+    for (f in c(sets, .repro_code_folders(code_text, dir))) named <- named | in_folder(f)
+  }
   want & named
+}
+
+# Of the files the code names (`named`, from .repro_named_files()), which are
+# only a program's records of its own runs: logs, lists of files and checksums
+# (.program_record()). Files of one repository with the same extension
+# and the same name, or the same recurring words in their names
+# (.similar_name_words()), make a group, in whatever folders they are. Of a
+# group of `min_n` or more files that can be such a record (JSON, .log and
+# checksum files), the first, middle and last by path are fetched, of those that
+# are not empty; a group of only empty files is left out. When all three are such a record, of the same kind, the group is left
+# out. Whenever this is not certain the group is fetched. `fetch(rows)` downloads
+# the rows and gives their locations. The files of an archive are not looked at:
+# they arrive together with the archive.
+# Gives `structure_df`, with the location of the files that were fetched, and,
+# when a group was left out, with the column `left_out`, a text that describes
+# the group, NA for the other files. Such a file is not fetched later either
+# (.repro_fetchable()), and a script that needs it is not run
+# (.repro_needs_left_out()): with three of the files it could give wrong results.
+# github.com/schminin/Ebola_data_Codex holds 1,037 files "events.jsonl", the log
+# of an AI assistant (medrxiv 2026.12.22.26371140v1).
+# (options(metacheck.sample_similar = FALSE) fetches every file)
+.repro_leave_out_records <- function(structure_df, named, fetch, min_n = 10L) {
+  if (!.sample_similar_on()) return(structure_df)
+  base <- tolower(basename(gsub("\\\\", "/", .utf8_lines(structure_df$file_name))))
+  member <- structure_df$archive_member %||% rep(NA_character_, length(base))
+  rows <- which(named & is.na(member) & grepl(.program_record_re, base))
+  if (length(rows) < min_n) return(structure_df)
+  repo <- as.character(structure_df$repo_url %||% rep("", length(base)))
+  groups <- list()
+  for (same in split(rows, paste(repo[rows], tools::file_ext(base[rows]), sep = "\r"))) {
+    copies <- table(base[same])
+    many <- base[same] %in% names(copies)[copies >= min_n]
+    groups <- c(groups, split(same[many], base[same][many]),
+                if (any(!many)) split(same[!many], .similar_name_words(base[same][!many])))
+  }
+  groups <- unname(groups[lengths(groups) >= min_n])
+  if (!length(groups)) return(structure_df)
+  paths <- .utf8_lines(structure_df$file_path %||% structure_df$file_name)
+  empty <- suppressWarnings(as.numeric(structure_df$file_size %||% rep(NA, length(base)))) %in% 0
+  samples <- lapply(groups, function(g) {
+    filled <- g[!empty[g]]
+    if (length(filled)) .similar_sample(filled, paths[filled], max_dirs = 0L)
+  })
+  sampled <- unlist(samples)
+  if (length(sampled)) structure_df$file_location[sampled] <- fetch(sampled)
+  left_out <- rep(NA_character_, length(base))
+  for (i in seq_along(groups)) {
+    kind <- if (length(samples[[i]]))
+      vapply(structure_df$file_location[samples[[i]]], .program_record, character(1)) else "empty"
+    if (anyNA(kind) || length(unique(kind)) > 1L) next
+    left_out[groups[[i]]] <- sprintf(
+      "%s files such as %s, %s", format(length(groups[[i]]), big.mark = ","),
+      basename(paths[c(samples[[i]], groups[[i]])[1]]),
+      switch(kind[[1]], log = "logs that a program kept of its own run",
+             "file list" = "lists of files that a program made",
+             checksums = "checksums of other files", empty = "which are empty"))
+  }
+  if (any(!is.na(left_out))) {
+    # a script must not find three files of a group, and take them for all
+    structure_df$file_location[!is.na(left_out)] <- NA_character_
+    structure_df$left_out <- left_out
+  }
+  structure_df
+}
+
+# The scripts that need files left out as a program's records
+# (.repro_leave_out_records()): one row per script and group of files, as
+# .repro_not_downloaded() gives them. A script needs a group when its code,
+# without comments, names one of the files, lists the folder they are directly
+# in, or reads all files with their extension when all of the repository's files
+# with that extension were left out (`Path("data")` says nothing about the logs
+# in data/agent-runs/1, nor does `glob("*.json")` when there are other JSON
+# files). A script that then still stops on such a file is reported in the same
+# way (.repro_not_downloaded()). `code_text_list` holds the text of each script
+# of the language `lang`, by its name.
+.repro_needs_left_out <- function(structure_df, code_text_list, lang) {
+  none <- data.frame(script = character(0), file = character(0), size = numeric(0))
+  left_out <- structure_df$left_out
+  if (is.null(left_out) || all(is.na(left_out)) || !length(code_text_list)) return(none)
+  rows <- which(!is.na(left_out))
+  base <- basename(gsub("\\\\", "/", .utf8_lines(structure_df$file_name)))
+  key <- paste(structure_df$repo_url %||% "", tolower(tools::file_ext(base)), sep = "\r")
+  all_left_out <- !key[rows] %in% key[is.na(left_out)]
+  path <- tolower(gsub("\\\\", "/", .utf8_lines(structure_df$file_path %||% structure_df$file_name)))[rows]
+  dir <- paste0("/", ifelse(grepl("/", path, fixed = TRUE), sub("/[^/]*$", "", path), ""), "/")
+  out <- lapply(names(code_text_list), function(script) {
+    text <- as.character(code_text_list[[script]])
+    text <- tryCatch(code_remove_comments(text, lang), error = function(e) text)
+    if (!length(text)) return(NULL)
+    hits <- .repro_code_name_hits(base[rows], text)
+    need <- hits$by_name | (hits$by_extension & all_left_out)
+    for (f in .repro_code_folders(text)) need <- need | endsWith(dir, paste0("/", f, "/"))
+    if (any(need)) data.frame(script = script, file = unique(left_out[rows][need]), size = NA_real_)
+  })
+  do.call(rbind, c(list(none), out))
+}
+
+# Whether the code lists the files of a folder, or hands a whole folder to a
+# function that reads all files in it, whichever folder that is
+.repro_lists_files <- function(code_text) {
+  any(grepl(paste0("\\b(list\\.files|list\\.dirs|list_files|dir_ls|dir_info|dir_map|dir_copy|dir|listdir|scandir|",
+                   "walk|r?glob|iglob|iterdir|Sys\\.glob|read_dir|open_dataset|read_bulk|copytree|",
+                   "datastore|tabularTextDatastore)\\s*\\("),
+            .utf8_lines(code_text), perl = TRUE))
+}
+
+# The folders whose files the code lists, in lower case and without "./", "../"
+# and a "/" at the end: "data/raw" of `list.files("data/raw")`,
+# `os.listdir("../data/raw/")`, `glob("data/raw/*")`, `dir('data/raw')`. When
+# the code lists a folder it keeps in a variable (`RAW = ROOT / "data" / "raw"`,
+# `RAW.iterdir()`), every folder of the repository (`dirs`, as "/data/raw/")
+# whose own name is a text in the code counts. The whole repository
+# (`list.files()`) does not: a script that stops on a file for that reason gets
+# the file after the run (.repro_fetch_unopened()).
+.repro_code_folders <- function(code_text, dirs = character(0)) {
+  call <- paste0("\\b(list\\.files|list\\.dirs|dir_ls|dir_info|dir|listdir|scandir|walk|i?glob|Path|",
+                 "read_dir|Sys\\.glob)\\s*\\(\\s*(?:(?:path|paths)\\s*=\\s*)?",
+                 "(?:(?:here::)?here\\(\\s*|(?:file|os)\\.path(?:\\.join)?\\(\\s*)?[rf]?(['\"])([^'\"]+)\\2")
+  txt <- .utf8_lines(code_text)
+  m <- regmatches(txt, gregexpr(call, txt, perl = TRUE))
+  arg <- unlist(m)
+  by_variable <- paste0("\\b(list\\.files|list\\.dirs|dir_ls|dir|listdir|scandir|walk|i?glob|Sys\\.glob)",
+                        "\\s*\\(\\s*(?:path\\s*=\\s*)?[A-Za-z_][A-Za-z0-9_.]*\\s*[,)/]|",
+                        "[.](iterdir|r?glob)\\s*\\(")
+  in_text <- character(0)
+  if (length(dirs) && any(grepl(by_variable, txt, perl = TRUE))) {
+    dirs <- unique(gsub("^/+|/+$", "", dirs))
+    dirs <- dirs[nzchar(dirs)]
+    said <- unlist(regmatches(txt, gregexpr("(['\"])[^'\"\n]{1,200}\\1", txt, perl = TRUE)))
+    said <- unique(unlist(strsplit(tolower(gsub("^.|.$", "", said)), "[/\\\\]+")))
+    in_text <- dirs[basename(dirs) %in% said]
+  }
+  if (!length(arg)) return(in_text)
+  arg <- tolower(gsub("\\\\+", "/", sub(".*?['\"]([^'\"]+)['\"]$", "\\1", arg, perl = TRUE)))
+  # what a pattern asks for in the folder ("data/raw/*", "data/**/x*.json")
+  arg <- sub("/?[^/]*[*?\\[{].*$", "", arg)
+  arg <- gsub("^/+|/+$", "", gsub("(^|/)\\.{1,2}(?=/|$)", "", arg, perl = TRUE))
+  # (a file in `Path("data/x.csv")` is found by its name)
+  unique(c(arg[nzchar(arg) & !grepl("\\.[a-z][a-z0-9]{0,6}$", arg)], in_text))
 }
 
 # Which of the file names `base` the code `code_text` names, by file name, or,
 # with `by_extension`, by extension in a pattern such as
-# `list.files(pattern = "\\.wav$")` or `glob("*.tif")`. A name counts only
+# `list.files(pattern = "\\.wav$")` or `glob("*.tif")`, or in a name put together
+# from parts: `paste0(id, ".mat")`, `f"{id}.npy"`, `sprintf("%03d.mat", id)`. A
+# name counts only
 # where the code does more than save a file by it (.repro_unsaved_code()):
 # `ggsave("Figures/Figure6.png")` makes the figure, and of 930 MB of images and
 # sound the code named in 164 preprints with code that was run, about 300 MB
@@ -581,7 +764,13 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
 # again by it. Used before a run (.repro_named_files()) and to choose the
 # files to store (repo_files_to_store()).
 .repro_code_names <- function(base, code_text, by_extension = TRUE) {
-  if (!length(base) || !length(code_text)) return(rep(FALSE, length(base)))
+  hits <- .repro_code_name_hits(base, code_text, by_extension)
+  hits$by_name | hits$by_extension
+}
+# The same, as list(by_name, by_extension)
+.repro_code_name_hits <- function(base, code_text, by_extension = TRUE) {
+  none <- rep(FALSE, length(base))
+  if (!length(base) || !length(code_text)) return(list(by_name = none, by_extension = none))
   # bytes that are not UTF-8 stopped tolower() for the whole paper (#568)
   # (not tolower(): see .tolower_long())
   txt <- .tolower_long(paste(.repro_unsaved_code(.utf8_lines(code_text)), collapse = "\n"))
@@ -593,18 +782,27 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
   # other characters than these is still searched for in the text.
   cand <- unique(base)
   words <- unique(strsplit(txt, "[^a-z0-9._+-]+")[[1]])
+  # a name at the end of a sentence in a comment
+  words <- unique(c(words, sub("[.]+$", "", words)))
   plain <- grepl("^[a-z0-9._+-]+$", cand)
   found <- cand[plain][cand[plain] %in% words]
   if (any(!plain)) found <- c(found, cand[!plain][vapply(cand[!plain], function(b)
     grepl(b, txt, fixed = TRUE), logical(1), USE.NAMES = FALSE)])
   by_name <- base %in% found
-  if (!isTRUE(by_extension)) return(by_name)
+  # MATLAB's load('results') reads results.mat
+  mat <- ext == "mat"
+  if (any(mat)) {
+    loaded <- regmatches(txt, gregexpr("\\bload[ (]+['\"]?[a-z0-9_./\\\\-]+", txt, perl = TRUE))[[1]]
+    by_name <- by_name | (mat & sub("[.]mat$", "", base) %in% sub("^.*[^a-z0-9_.-]", "", loaded))
+  }
+  if (!isTRUE(by_extension)) return(list(by_name = by_name, by_extension = none))
   exts <- unique(ext[nzchar(ext)])
   # the extension is escaped: what follows the last dot of a name such as
   # "README (v1.2)" ("2)") made the pattern invalid
   ext_named <- exts[vapply(exts, function(e)
-    grepl(paste0("(\\\\{1,2}\\.|\\*\\.|['\"]\\.)", .regex_escape(e), "\\b"), txt, perl = TRUE), logical(1))]
-  by_name | ext %in% ext_named
+    grepl(paste0("(\\\\{1,2}\\.|\\*\\.|['\"]\\.|\\}\\.|%[0-9.]*[sdi]\\.)", .regex_escape(e), "\\b"),
+          txt, perl = TRUE), logical(1))]
+  list(by_name = by_name, by_extension = ext %in% ext_named)
 }
 
 # The calls by which code saves a file under a name it gives: the writes of
@@ -1019,6 +1217,7 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
   listed_parts <- lapply(gsub("\\\\", "/", listed), parts)
   ends_with <- function(lp, up) length(lp) >= length(up) && identical(utils::tail(lp, length(up)), up)
   size <- suppressWarnings(as.numeric(structure_df$file_size %||% rep(NA, nrow(structure_df))))
+  left_out <- structure_df$left_out %||% rep(NA_character_, nrow(structure_df))
   rows <- lapply(which(run_results$outcome %in% "errored"), function(i) {
     unopened <- .repro_unopened_files(paste(run_results$error[i], run_results$stderr[i]), full = TRUE)
     hits <- unlist(lapply(unopened, function(u) {
@@ -1029,7 +1228,10 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
     }))
     if (!length(hits)) return(NULL)
     hits <- unique(hits)
-    data.frame(script = run_results$file_name[i], file = listed[hits], size = size[hits])
+    # a group of files left out as a program's records is named once
+    file <- dplyr::coalesce(left_out[hits], listed[hits])
+    data.frame(script = run_results$file_name[i], file = file,
+               size = ifelse(is.na(left_out[hits]), size[hits], NA))[!duplicated(file), ]
   })
   out <- do.call(rbind, rows)
   if (is.null(out)) none else out

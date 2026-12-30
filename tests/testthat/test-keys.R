@@ -166,6 +166,38 @@ test_that(".key_scan_files() gives file, line, type and only the beginning of a 
   expect_equal(f$shown[f$rule == "github-pat"], paste0(substr(k[["github-pat"]], 1, 6), "..."))
 })
 
+test_that(".key_scan_files() stops when its time is used up, the smallest files first", {
+  k <- fake_keys(6)
+  d <- withr::local_tempdir()
+  writeLines(c(strrep("word ", 2000), paste("k =", k[["github-pat"]])), file.path(d, "large.txt"))
+  writeLines(paste("k =", k[["openrouter-api-key"]]), file.path(d, "small.txt"))
+  writeBin(as.raw(rep(0, 50)), file.path(d, "blob.bin"))
+  paths <- file.path(d, c("large.txt", "small.txt", "blob.bin"))
+  late <- .key_scan_files(paths, names = basename(paths), time_limit = 0)
+  expect_equal(nrow(late), 0)
+  # (a binary file is never searched, so it is not named)
+  expect_equal(attr(late, "not_searched"),
+               data.frame(file = c("small.txt", "large.txt"), reason = "no time"))
+  # with time enough, every file is searched
+  f <- .key_scan_files(paths, names = basename(paths), time_limit = 60)
+  expect_setequal(f$file, c("large.txt", "small.txt"))
+  expect_equal(nrow(attr(f, "not_searched")), 0)
+})
+
+test_that("data_check names the number of files not searched for keys", {
+  llm_use(FALSE)
+  d <- withr::local_tempdir()
+  utils::write.csv(data.frame(id = 1:5, score = 5:1), file.path(d, "data.csv"), row.names = FALSE)
+  writeLines("x <- 1", file.path(d, "a.R"))
+  writeLines("y <- 1", file.path(d, "b.R"))
+  said <- "not searched for keys (such as API keys), because the time"
+  all_read <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_false(any(grepl(said, all_read$report, fixed = TRUE)))
+  withr::local_options(metacheck.max_read_time = 0)
+  late <- module_run(test_paper("x"), "data_check", local_path = d, local_only = TRUE)
+  expect_true(any(grepl(paste("2 files were", said), late$report, fixed = TRUE)))
+})
+
 test_that("data_check warns about keys in an R file, a .qsf file and a .env file, without copying them (#607)", {
   llm_use(FALSE)
   k <- fake_keys(6)
@@ -237,6 +269,20 @@ test_that("of a data table only the column names and first rows are searched, wh
   expect_equal(g$line, 499L)
   # the same key as in the table: the same number
   expect_equal(g$key, 1L)
+})
+
+test_that("only the kinds of files authors keep keys in are searched", {
+  k <- fake_keys(9)[["github-pat"]]
+  d <- withr::local_tempdir()
+  name <- c("a.py", "notes.txt", "survey.qsf", "page.html", "chat.jsonl", "task.psyexp",
+            "settings.ini", ".env", "secrets.json", "id_rsa", "new.xyz")
+  for (n in name) writeLines(paste0("token = '", k, "'"), file.path(d, n))
+  files <- data.frame(paper_id = "p", repo_url = "https://zenodo.org/records/1", file_name = name,
+                      file_path = name, file_location = file.path(d, name),
+                      data_type = c("code", "documentation", "documentation", "output", "unknown", "materials",
+                                    "materials", "materials", "data", "unknown", NA))
+  g <- .key_scan_repo_files(files)
+  expect_setequal(g$file, setdiff(name, c("chat.jsonl", "task.psyexp")))
 })
 
 test_that("encoded data (an image in a knitted page) is not searched, and not changed", {

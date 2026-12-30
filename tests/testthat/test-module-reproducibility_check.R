@@ -1198,6 +1198,45 @@ test_that("execute = TRUE: a file the code names, or a script could not open, is
   expect_equal(outcome[["built.R"]], "ran_ok")
 })
 
+test_that("execute = TRUE: of many logs three are fetched, and the scripts that need them are not run", {
+  skip_if_quick()
+  skip_if_not_installed("callr")
+  paper <- test_paper()
+  d <- withr::local_tempdir()
+  code <- list("logs.R" = c('f <- list.files("runs", "events.jsonl", recursive = TRUE)', "print(length(f))"),
+               "data.R" = c('f <- list.files("data")', "stopifnot(length(f) == 12)"),
+               "other.R" = "print(1 + 1)")
+  for (f in names(code)) writeLines(code[[f]], file.path(d, f))
+  code_tbl <- do.call(rbind, lapply(names(code), function(f) code_tbl_row(paper, f, file.path(d, f))))
+  structure_df <- data.frame(paper_id = paper_id(paper), repo_url = "https://github.com/a/b",
+                             file_name = c(rep("events.jsonl", 12), sprintf("sub-%02d.json", 1:12)),
+                             file_path = c(sprintf("runs/%02d/events.jsonl", 1:12), sprintf("data/sub-%02d.json", 1:12)),
+                             file_url = sprintf("https://raw.githubusercontent.com/a/b/%d", 1:24),
+                             file_location = NA_character_, file_size = 100)
+  asked <- list()
+  local_mocked_bindings(download_repo_files = function(files, ...) {
+    asked[[length(asked) + 1]] <<- files$file_path
+    files$file_location <- vapply(files$file_path, function(f) {
+      p <- file.path(withr::local_tempdir(.local_envir = globalenv()), basename(f))
+      writeLines(if (grepl("events", f))
+        c('{"type":"thread.started","thread_id":"a"}', '{"type":"item.completed","item":{"text":"done"}}') else
+        '[{"trial":1,"rt":512},{"trial":2,"rt":430}]', p)
+      p }, character(1), USE.NAMES = FALSE)
+    files
+  })
+  fake_code <- fake_module_output("code_check", code_tbl, paper)
+  fake_code$prev_outputs <- list(data_check = list(structure = structure_df))
+  mo <- suppressMessages(module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process"))
+  outcome <- stats::setNames(mo$run_results$outcome, mo$run_results$file_name)
+  # three logs and three data files first, then the other nine data files
+  expect_equal(lengths(asked), c(6, 9))
+  expect_false(any(grepl("events", asked[[2]])))
+  expect_equal(outcome[["logs.R"]], "not_downloaded")
+  expect_equal(outcome[["data.R"]], "ran_ok")
+  expect_equal(outcome[["other.R"]], "ran_ok")
+  expect_match(paste(unlist(mo$report), collapse = "\n"), "12 files such as events.jsonl, logs", fixed = TRUE)
+})
+
 test_that("execute = TRUE: after a file is fetched, only the scripts that could not open it run again", {
   skip_if_quick()
   skip_if_not_installed("callr")
