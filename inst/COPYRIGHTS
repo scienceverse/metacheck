@@ -104,3 +104,8 @@ inst/extdata/tlds.txt
 
   Mozilla Public License Version 2.0 (MPL-2.0)
   https://www.mozilla.org/en-US/MPL/2.0/
+
+inst/regcheck/backend/
+  The code of RegCheck by Jamie Cummins and others, https://github.com/JamieCummins/regcheck,
+  copied without changes by data-raw/regcheck.R; the commit is in inst/regcheck/UPSTREAM.
+  Licence: GNU Affero General Public License, version 3 (inst/regcheck/LICENSE).

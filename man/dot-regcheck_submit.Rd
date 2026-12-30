@@ -12,6 +12,7 @@
   registration_id = NULL,
   client = "ollama",
   dimensions = NULL,
+  dimension_set = "psychology",
   reasoning_effort = "medium"
 )
 }
@@ -20,15 +21,13 @@
 
 \item{api_token}{the RegCheck API token}
 
-\item{paper_text, prereg_text, registration_id, client, dimensions, reasoning_effort}{see \code{\link[=regcheck_compare]{regcheck_compare()}}}
+\item{paper_text, prereg_text, registration_id, client, dimensions, dimension_set, reasoning_effort}{see \code{\link[=regcheck_compare]{regcheck_compare()}}}
 }
 \value{
 the parsed creation response (list with task_id, status_url)
 }
 \description{
-Tries the JSON text endpoint (\code{POST /api/v1/comparisons/text}, available on
-the upstream RegCheck server); if the server does not have it (the local
-ollama fork), falls back to the multipart endpoint
-(\code{POST /api/v1/comparisons}) with the texts uploaded as .txt files.
+Sends the texts as .txt files to \code{POST /api/v1/compare}, the address of the
+public RegCheck server and of the server bundled in metacheck.
 }
 \keyword{internal}

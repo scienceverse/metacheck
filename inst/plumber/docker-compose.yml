@@ -27,3 +27,21 @@ services:
       - RESEARCHBOX_API_KEY
       - GITLAB_PAT
       - OPENALEX_API_KEY
+      # Address of a RegCheck server, for the module reg_check. For the server
+      # below: REGCHECK_BASE_URL=http://regcheck:8000
+      - REGCHECK_BASE_URL
+
+  # Optional RegCheck server, only started with `--profile regcheck`. It uses a
+  # language model and an embedding model in Ollama (see README.md).
+  regcheck:
+    profiles: ["regcheck"]
+    build: ../regcheck
+    environment:
+      - REGCHECK_API_TOKEN=metacheck-local
+      - OLLAMA_BASE_URL=${REGCHECK_OLLAMA_URL:-http://host.docker.internal:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.2}
+      - OLLAMA_EMBEDDING_MODEL=${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text-v2-moe}
+      - OLLAMA_API_KEY=${OLLAMA_API_KEY:-}
+      - OLLAMA_EMBEDDING_BASE_URL=${OLLAMA_EMBEDDING_BASE_URL:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

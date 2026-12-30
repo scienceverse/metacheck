@@ -197,3 +197,58 @@ test_that("a missing judgement is left out of the counts, and shared preregistra
   expect_match(r, "Comparison of paper p1 with preregistration", fixed = TRUE)
   expect_match(r, "Comparison of paper p2 with preregistration", fixed = TRUE)
 }, "mock")
+
+test_that("a comparison without any usable judgement is a failure, not zero deviations", {
+  # "flagged 0 potential deviations" when the model had failed on everything
+  failed <- mock_regcheck_table
+  failed$deviation_judgement <- c("", NA, "Insufficient evidence")
+  failed$deviation_information <- "model not found"
+  testthat::local_mocked_bindings(regcheck_compare = function(...) failed, .package = "metacheck")
+  paper <- test_paper(url = "https://osf.io/5xysn")
+  expect_message(mo <- module_run(paper, "reg_check"), "RegCheck comparison failed")
+  expect_equal(mo$traffic_light, "fail")
+  expect_match(mo$summary_text, "no usable judgement on any dimension. model not found", fixed = TRUE)
+  expect_true(is.na(mo$summary_table$regcheck_deviations))
+}, "mock")
+
+test_that("failed judgements and comparisons are counted, per paper", {
+  part <- mock_regcheck_table
+  part$deviation_judgement[2] <- ""
+  testthat::local_mocked_bindings(
+    regcheck_compare = function(paper_text, ...) {
+      if (grepl("BROKEN", paper_text)) stop("no answer")
+      part
+    },
+    .package = "metacheck"
+  )
+  url <- "https://osf.io/5xysn"
+  p1 <- test_paper(url = url); p1$paper_id <- "p1"
+  p2 <- test_paper("BROKEN", url = url); p2$paper_id <- "p2"
+  p3 <- test_paper("No links."); p3$paper_id <- "p3"
+  suppressMessages(mo <- module_run(paperlist(p1, p2, p3), "reg_check"))
+  st <- mo$summary_table[match(c("p1", "p2", "p3"), mo$summary_table$paper_id), ]
+  # p2: every comparison failed, so unknown; p3: nothing to compare
+  expect_equal(st$regcheck_deviations, c(1, NA, 0))
+  expect_equal(st$regcheck_failed, c(1, NA, 0))
+  expect_match(mo$summary_text, "no usable judgement on 1 dimension.", fixed = TRUE)
+  expect_match(mo$summary_text, "1 other preregistration failed", fixed = TRUE)
+}, "mock")
+
+test_that("the report shows RegCheck's warnings", {
+  thin <- mock_regcheck_table
+  attr(thin, "regcheck_result") <- list(warnings = list(
+    list(code = "thin_registration", title = "Very little text", message = "Only 252 characters.")
+  ))
+  testthat::local_mocked_bindings(regcheck_compare = function(...) thin, .package = "metacheck")
+  mo <- module_run(test_paper(url = "https://osf.io/5xysn"), "reg_check")
+  expect_true("**Very little text.** Only 252 characters." %in% mo$report)
+}, "mock")
+
+test_that(".regcheck_paper_text keeps headings and paragraphs, without the references", {
+  p <- test_paper(c("One.", "Two.", "Three.", "Four.", "A reference."))
+  p$section <- data.frame(section_id = 1:3, header = c(NA, "Method", "References"),
+                          section_type = c("intro", "method", "references"))
+  p$text$section_id <- c(1L, 1L, 2L, 2L, 3L)
+  p$text$paragraph_id <- c(1L, 1L, 2L, 3L, 4L)
+  expect_equal(.regcheck_paper_text(p), "One. Two.\n\nMethod\nThree.\n\nFour.")
+})

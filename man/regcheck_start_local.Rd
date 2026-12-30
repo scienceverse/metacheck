@@ -4,15 +4,25 @@
 \alias{regcheck_start_local}
 \title{Start the local RegCheck server}
 \usage{
-regcheck_start_local(method = c("docker", "python"), model = NULL, port = 8000)
+regcheck_start_local(
+  method = c("docker", "python"),
+  model = NULL,
+  embedding_model = NULL,
+  port = 8000
+)
 }
 \arguments{
 \item{method}{\code{"docker"} (default) or \code{"python"}}
 
 \item{model}{Ollama language model to use. Defaults to \code{NULL}, which
-auto-selects the largest language model currently pulled in Ollama. Any
+auto-selects the largest language model currently pulled in Ollama, except
+models that only read text from images (with "ocr" in their name). Any
 model you have pulled with \verb{ollama pull} can be used here -- larger
 models generally produce better judgements.}
+
+\item{embedding_model}{Ollama embedding model to use. Defaults to \code{NULL},
+which takes \code{nomic-embed-text-v2-moe} if you have it, and otherwise the
+largest embedding model currently pulled in Ollama.}
 
 \item{port}{port to run the server on (default 8000)}
 }
@@ -34,16 +44,26 @@ No Python installation needed.
 \strong{Python path} (\code{method = "python"}):
 Requires Python 3.12+ and Ollama. Run \code{\link[=regcheck_setup_local]{regcheck_setup_local()}} once first.
 
-In both cases, Ollama must be running with the required models pulled.
-The embedding model is fixed; the language model can be any Ollama model
-you have pulled -- use the largest one that fits your hardware:
+In both cases, Ollama must be running with two models pulled: a language
+model, for which you should use the largest one that fits your hardware, and
+an embedding model, with which RegCheck finds the relevant passages:
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{ollama pull nomic-embed-text-v2-moe
-ollama pull llama3.2          # or llama3.1, mistral, etc.
+ollama pull llama3.2          # or gpt-oss:20b, mistral, etc.
 }\if{html}{\out{</div>}}
 
-The API token is set automatically to \code{"metacheck-local"} -- no manual
-token configuration needed.
+To use Ollama on another computer, set the \code{OLLAMA_BASE_URL} environment
+variable to its address (default \verb{http://localhost:11434}). The texts of the
+paper and the preregistration are then sent to that computer.
+
+RegCheck sends long questions to the model. Ollama silently drops the part
+of a question that does not fit in the model's context window, which is only
+4,096 tokens by default on a computer with little video memory. Set the
+environment variable \code{OLLAMA_CONTEXT_LENGTH} of the Ollama server to at
+least 32768, if your hardware allows it.
+
+The server has a fixed API token, which metacheck uses by itself, and can be
+reached only from your own computer.
 }
 \examples{
 \dontrun{

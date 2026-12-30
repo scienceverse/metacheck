@@ -2,12 +2,16 @@ services:
   regcheck:
     build: .
     ports:
-      - "${REGCHECK_PORT:-8000}:8000"
+      # only this computer can reach the server
+      - "127.0.0.1:${REGCHECK_PORT:-8000}:8000"
     environment:
       - REGCHECK_API_TOKEN=metacheck-local
-      - OLLAMA_BASE_URL=http://host.docker.internal:11434/v1
+      - OLLAMA_BASE_URL=${REGCHECK_OLLAMA_URL:-http://host.docker.internal:11434}
       - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.2}
-      - OLLAMA_EMBEDDING_MODEL=nomic-embed-text-v2-moe
+      - OLLAMA_EMBEDDING_MODEL=${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text-v2-moe}
+      # optional: a key for the language model's server, and another Ollama for
+      # the embedding model
+      - OLLAMA_API_KEY=${OLLAMA_API_KEY:-}
+      - OLLAMA_EMBEDDING_BASE_URL=${OLLAMA_EMBEDDING_BASE_URL:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    restart: unless-stopped

@@ -10,7 +10,8 @@ regcheck_stop_local()
 invisibly NULL
 }
 \description{
-Kills the background process started by \code{\link[=regcheck_start_local]{regcheck_start_local()}}.
+Stops the background process started by \code{\link[=regcheck_start_local]{regcheck_start_local()}}, and with
+Docker also removes the container of the server (not its image).
 }
 \examples{
 \dontrun{

@@ -96,6 +96,30 @@ Set `GEMINI_API_KEY` to enable LLM-backed modules (provider
 `google_gemini/gemini-3.1-flash-lite-preview`) and `METACHECK_LLM_MAX_CALLS`
 (default 200). Without the key, LLM modules fall back to non-LLM behavior.
 
+## Comparing preregistrations (reg_check)
+
+The module `reg_check` needs a RegCheck server. Without one it returns the
+traffic light "fail". It is not one of the default modules. To start the
+RegCheck server that comes with metacheck next to the API, using models in
+Ollama on the same computer:
+
+```bash
+REGCHECK_BASE_URL=http://regcheck:8000 OLLAMA_MODEL=gpt-oss:20b \
+  docker compose --profile regcheck up
+```
+
+| Variable | Meaning |
+|---|---|
+| `REGCHECK_BASE_URL` | address of the RegCheck server that the API uses |
+| `REGCHECK_OLLAMA_URL` | address of Ollama (default `http://host.docker.internal:11434`) |
+| `OLLAMA_MODEL`, `OLLAMA_EMBEDDING_MODEL` | the language model (default `llama3.2`) and the embedding model (default `nomic-embed-text-v2-moe`) |
+| `OLLAMA_API_KEY` | key for the address of the language model, if it asks for one |
+| `OLLAMA_EMBEDDING_BASE_URL` | address of another Ollama for the embedding model |
+
+On Linux, Ollama must also listen on Docker's address, not only on `127.0.0.1`.
+A comparison takes from one to several minutes per preregistration, and the API
+answers no other request in that time.
+
 ## Example Usage
 
 ### List Available Modules
