@@ -147,7 +147,10 @@
 #'   `Inf` for no cap. Time is limited too: downloading the files of one
 #'   repository may take 15 minutes (`options(metacheck.max_download_time = )`,
 #'   in minutes), and reading the data files of one paper 15 minutes
-#'   (`options(metacheck.max_read_time = )`); `Inf` lifts either. The report
+#'   (`options(metacheck.max_read_time = )`); `Inf` lifts either. All
+#'   repositories of one paper together may take twice the time for one, and
+#'   the search for keys in the files gets the time that reading the data left,
+#'   and at least a third of it. The report
 #'   says how many files were not downloaded or not read by then (a file not
 #'   read has the reason in `structure$not_read_reason`), and the check goes
 #'   on with the others.
@@ -702,11 +705,7 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     remote <- (!is.na(all_files$file_url) & nzchar(all_files$file_url %||% "")) |
       (!is.na(all_files$archive_url %||% NA_character_) &
          !is.na(all_files$archive_member %||% NA_character_))
-    is_data_file <- (all_files$data_type == "data" & !is.na(all_files$data_format) &
-                       all_files$data_format == "tabular") |
-      grepl("[.](txt|iqdat)$", all_files$file_name, ignore.case = TRUE)
-    cand <- which(want & remote & is_data_file & is.na(similar_to) &
-                    !.is_readable_archive(all_files$file_name))
+    cand <- which(want & remote & .is_sampled_kind(all_files) & is.na(similar_to))
     if (length(cand) >= 10L) {
       sim <- .data_sample_similar(all_files, cand, fetch_sample)
       got <- !is.na(sim$location)
@@ -717,10 +716,11 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
     }
   }
   if (any(!is.na(similar_to))) all_files$similar_to <- similar_to
-  # When the code will run, every file the run could need is fetched too (see
-  # .download_for_run()); code_check, which runs first in a chain, has usually
+  # When the code will run, the files to give the run at first are fetched too
+  # (see .run_download_want()); code_check, which runs first in a chain, has usually
   # fetched them already, and download_repo_files() then finds them on disk.
-  if (download != "none" && .download_for_run()) want <- want | .run_download_want(all_files)
+  # A file taken to be like the sampled ones above is not.
+  if (download != "none" && .download_for_run()) want <- want | .run_download_want(all_files, max_download_size, sampled = TRUE)
 
   # Peek inside zips (HTTP range request, no full download) and only keep those
   # that hold actual data/documentation content; a zip of only materials is
@@ -1957,7 +1957,8 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   }
 
   # ── 5c. Keys in the files (#607) ─────────────────────────────────────────────
-  # Every file on disk is searched for a key (an API key, an access token, a
+  # The files on disk of the kinds authors keep keys in (.key_scan_repo_files())
+  # are searched for a key (an API key, an access token, a
   # private key): anyone who downloads it can use the service at the authors'
   # cost. code_check's downloads are searched too, as they are kept in the same
   # place. The report shows only the beginning of a key (.key_scan_files()),
@@ -1966,9 +1967,19 @@ data_check <- function(paper, local_path = NULL, local_only = FALSE,
   # as read (see .key_table_rows): a key the authors set for a whole survey is
   # in every response, a key a participant typed is not looked for.
   key_seen <- new.env()
-  key_found <- .key_scan_repo_files(all_files, cache = cache, seen = key_seen)
+  # The search gets what reading the data files left of each paper's time, and
+  # at least a third of that time.
+  key_time <- if (is.finite(read_limit)) sum(vapply(
+    unique(paste0("paper:", as.character(all_files$paper_id %||% NA_character_))),
+    \(k) max(read_limit / 3, read_limit - (read_spent[[k]] %||% 0)), numeric(1))) else Inf
+  key_found <- .key_scan_repo_files(all_files, cache = cache, seen = key_seen, time_limit = key_time)
   key_not_searched <- attr(key_found, "not_searched")
   attr(key_found, "not_searched") <- NULL
+  n_key_late <- sum(key_not_searched$reason %in% "no time")
+  key_not_searched <- key_not_searched[!key_not_searched$reason %in% "no time", , drop = FALSE]
+  if (n_key_late > 0) report <- c(report, sprintf(
+    "%d file%s not searched for keys (such as API keys), because the time for it was used up; the smallest files were searched first. Raise `options(metacheck.max_read_time = )` to search more.",
+    n_key_late, plural(n_key_late, " was", "s were")))
   key_found$row <- rep(NA_integer_, nrow(key_found))
   key_tab <- .key_scan_tables(file_previews, seen = key_seen)
   if (nrow(key_tab)) {

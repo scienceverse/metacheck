@@ -351,13 +351,19 @@
 # beginning of the key, see .key_shown()); never the key itself. A file that
 # holds a null byte in its first 8 KB is binary and not searched; one over
 # .key_max_bytes is not searched either. The paths not searched are the
-# attribute "not_searched" (file and reason).
-.key_scan_files <- function(paths, names = paths, seen = new.env()) {
+# attribute "not_searched" (file and reason: "too large" or "no time").
+# `time_limit`: no file is begun after this many seconds. The smallest files
+# are searched first, so that the limit leaves out as few files as possible:
+# 1.7 GB of a language model's logs took more than 11 minutes on the server
+# (medRxiv 2026.12.22.26371140v1).
+.key_scan_files <- function(paths, names = paths, seen = new.env(), time_limit = Inf) {
   none <- data.frame(file = character(0), line = integer(0), key = integer(0), rule = character(0),
                      shown = character(0), stringsAsFactors = FALSE)
   skipped <- data.frame(file = character(0), reason = character(0), stringsAsFactors = FALSE)
   out <- list(none)
-  for (i in seq_along(paths)) {
+  t0 <- proc.time()[["elapsed"]]
+  todo <- if (is.finite(time_limit)) order(file.size(paths)) else seq_along(paths)
+  for (i in todo) {
     p <- paths[[i]]
     if (is.na(p) || !file.exists(p) || dir.exists(p)) next
     size <- file.size(p)
@@ -366,9 +372,14 @@
       skipped <- rbind(skipped, data.frame(file = names[[i]], reason = "too large"))
       next
     }
+    top <- tryCatch(readBin(p, "raw", n = min(size, 8192)), error = function(e) NULL)
+    if (is.null(top) || any(top == as.raw(0))) next   # binary
+    if (proc.time()[["elapsed"]] - t0 >= time_limit) {
+      skipped <- rbind(skipped, data.frame(file = names[[i]], reason = "no time"))
+      next
+    }
     raw <- tryCatch(readBin(p, "raw", n = size), error = function(e) NULL)
     if (is.null(raw)) next
-    if (any(raw[seq_len(min(8192L, length(raw)))] == as.raw(0))) next   # binary
     raw[raw == as.raw(0)] <- as.raw(32)
     txt <- rawToChar(raw)
     Encoding(txt) <- "UTF-8"
@@ -442,11 +453,19 @@
 # The keys in a module's file table (data_check's all_files: paper_id,
 # repo_url, file_name, file_path, file_location, data_type): .key_scan_files()
 # on each file on disk, with paper_id and repo_url. A tabular data file
-# (data_type "data") is left out: see .key_scan_tables(). A file without a
+# (data_type "data") is left out: see .key_scan_tables(). Of the others, only
+# the kinds in which authors keep a key are searched: code, output (which can
+# hold the code), documentation, survey files (typed as documentation) and
+# settings files, whatever their type (.settings_file_re). A file of another
+# kind ("unknown", "materials") is on disk only because the repository was
+# fetched whole, or because the code names it: 0.56 GB of a language model's
+# logs, typed "unknown", were searched in medRxiv 2026.12.22.26371140v1. A
+# table without a data_type is searched whole. A file without a
 # file_location of its own is looked for where download_repo_files() keeps it
 # for the same `cache` setting, so a file code_check downloaded earlier in the
-# chain is searched too, without downloading anything.
-.key_scan_repo_files <- function(files, cache = FALSE, seen = new.env()) {
+# chain is searched too, without downloading anything. `time_limit`: see
+# .key_scan_files().
+.key_scan_repo_files <- function(files, cache = FALSE, seen = new.env(), time_limit = Inf) {
   none <- data.frame(paper_id = character(0), repo_url = character(0), file = character(0),
                      line = integer(0), key = integer(0), rule = character(0), shown = character(0),
                      stringsAsFactors = FALSE)
@@ -466,7 +485,9 @@
     if (file.exists(p) && !dir.exists(p)) loc[[i]] <- p
   }
   pid <- col("paper_id")
-  is_data <- col("data_type") %in% "data"
+  type <- col("data_type")
+  no_search <- !is.na(type) & !type %in% c("code", "output", "documentation") &
+    !grepl(.settings_file_re, basename(gsub("\\\\", "/", shown_name)), ignore.case = TRUE)
   # A local folder's hidden files, which local_files() leaves out (except
   # junk such as .DS_Store): keys are usually kept in one (.env). Of .git/
   # only its config, which can hold a token in a remote's address; the rest is
@@ -481,12 +502,13 @@
     shown_name <- c(shown_name, rel)
     repo <- c(repo, rep(dir, length(rel)))
     pid <- c(pid, rep(pid[[first]], length(rel)))
-    is_data <- c(is_data, rep(FALSE, length(rel)))
+    no_search <- c(no_search, rep(FALSE, length(rel)))
   }
-  use <- which(!is_data & !is.na(loc) & nzchar(loc) & file.exists(loc) & !dir.exists(loc))
+  use <- which(!no_search & !is.na(loc) & nzchar(loc) & file.exists(loc) & !dir.exists(loc))
   use <- use[!duplicated(normalizePath(loc[use], winslash = "/", mustWork = FALSE))]
   if (!length(use)) return(none)
-  found <- .key_scan_files(loc[use], names = as.character(use), seen = seen)
+  found <- .key_scan_files(loc[use], names = as.character(use), seen = seen,
+                           time_limit = time_limit)
   skipped <- attr(found, "not_searched")
   if (nrow(skipped)) skipped$file <- shown_name[as.integer(skipped$file)]
   if (!nrow(found)) {

@@ -1500,6 +1500,11 @@ test_that("files a script writes or downloads are not missing, in any language, 
   expect_equal(code_file_refs(c('df.to_csv(f"vzv_{COMPARATOR}_model.csv")', 'with open("o.txt", "w") as f:',
                                 'd = pd.read_csv("in.csv")'), "Python", writes_only = TRUE),
                c("vzv_{COMPARATOR}_model.csv", "o.txt"))
+  # a call that converts does not save the file that the same line reads
+  py <- c('g = gpd.read_file("tracts.geojson").to_crs(3857)', 'a = pd.read_csv("a.csv").to_numpy()',
+          'g.to_file("out.gpkg")', 'd.to_parquet("d.parquet")')
+  expect_equal(code_file_refs(py, "Python", writes_only = TRUE), c("out.gpkg", "d.parquet"))
+  expect_true(all(c("tracts.geojson", "a.csv") %in% code_file_refs(py, "Python")))
   expect_equal(code_file_refs('proc export data=a outfile="x.csv" dbms=csv;', "SAS", writes_only = TRUE), "x.csv")
   # a downloaded file is made by the script, not read
   io <- repro_file_io(list(a.R = c('download.file("https://x/y.csv", "y.csv")', 'd <- read.csv("y.csv")')))

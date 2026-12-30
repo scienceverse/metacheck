@@ -3883,6 +3883,26 @@ test_that(".run_download_want leaves out media from hosts that send files one by
   expect_equal(.run_download_want(dryad), c(TRUE, TRUE, FALSE, FALSE))
 })
 
+test_that(".run_download_want asks file by file only for what the checks need", {
+  # medRxiv 2026.12.22.26371140v1: every file of two GitHub repositories too
+  # large for one archive was asked for, 3.5 GB of mostly a model's logs
+  files <- data.frame(file_name = c("a.py", "x.csv", "README.md", "chat.jsonl", "raw.mat", ".env", "config.json"),
+                      repo_url = "https://zenodo.org/records/1", file_size = 1e6)
+  files$file_path <- files$file_name
+  expected <- c(TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE)
+  expect_equal(.run_download_want(files), expected)
+  # a GitHub repository that fits in one archive is fetched whole
+  files$repo_url <- "https://github.com/a/b"
+  expect_equal(.run_download_want(files), rep(TRUE, 7))
+  # the archive may hold twice the limit
+  expect_equal(.run_download_want(files, max_download_size = 5), rep(TRUE, 7))
+  expect_equal(.run_download_want(files, max_download_size = 2), expected)
+  # the budget makes the same choice
+  withr::local_options(metacheck.download_for_run = TRUE)
+  expect_equal(.budget_group(files, max_download_size = 2) > 0, expected)
+  expect_equal(.budget_group(files) > 0, rep(TRUE, 7))
+})
+
 test_that("code_check fetches what a run needs in its own first download (#568)", {
   paper <- test_paper()
   tbl <- data.frame(paper_id = paper_id(paper), repo_url = "https://zenodo.org/records/1",
@@ -3913,6 +3933,138 @@ test_that(".repro_named_files finds the files the code names, by name or extensi
   expect_equal(.repro_named_files(s, 'x <- 1'), rep(FALSE, 5))
   expect_equal(.repro_named_files(s, 'glob.glob("*.wav")'), c(FALSE, TRUE, TRUE, FALSE, FALSE))
   expect_equal(.repro_named_files(s, 're.search(r"\\.wav$", f)'), c(FALSE, TRUE, TRUE, FALSE, FALSE))
+})
+
+test_that(".repro_named_files finds files by folder and by names put together from parts", {
+  s <- data.frame(file_name = c("1.mat", "2.npy", "3.json", "a.png", "b.fif", "4.edf"),
+                  file_path = c("x/1.mat", "x/2.npy", "data/raw/s1/3.json", "data/raw/a.png", "y/b.fif", "z/4.edf"),
+                  file_url = paste0("u", 1:6), file_location = NA_character_)
+  # not the image: a folder does not bring in media
+  expect_equal(which(.repro_named_files(s, 'f <- list.files("../data/raw/")')), 3)
+  expect_equal(which(.repro_named_files(s, "for f in os.listdir('data/raw'):")), 3)
+  expect_equal(which(.repro_named_files(s, 'np.load(f"{i}.npy")')), 2)
+  expect_equal(which(.repro_named_files(s, 'load(sprintf("%03d.mat", i))')), 1)
+  expect_equal(which(.repro_named_files(s, 'read_edf(paste0(id, ".edf"))')), 6)
+  # folders the code makes, or the whole repository
+  expect_false(any(.repro_named_files(s, c('dir.create("data")', "list.files()", 'list.files("./")'))))
+  # files of other deposits by name only
+  expect_false(any(.repro_named_files(s, 'list.files("data/raw")', by_extension = FALSE)))
+  expect_equal(.repro_code_folders(c('glob.glob("d3/**/x*.json")', "d = dir('D4\\\\sub')",
+                                     'list.files(path = here::here("d5"))', 'Path("d6/x.csv")')),
+               c("d3", "d4/sub", "d5"))
+  # a folder kept in a variable, in code that lists a folder
+  expect_equal(which(.repro_named_files(s, c('RAW = ROOT / "data" / "raw"', "for f in RAW.iterdir():"))), 3)
+  expect_equal(which(.repro_named_files(s, c('raw <- "data/raw"', "f <- list.files(raw, full.names = TRUE)"))), 3)
+  expect_false(any(.repro_named_files(s, 'RAW = ROOT / "data" / "raw"')))
+})
+
+test_that(".repro_named_files finds the parts of a data set, and names written without their extension", {
+  s <- data.frame(file_path = c("gis/roads.dbf", "gis/roads.shx", "gis/rivers.dbf", "other/roads.dbf", "gis/roads.png",
+                                "a.zip/regions.gdb/a001.gdbtable", "a.zip/regions.gdb/a001.atx", "m/results.mat",
+                                "m/other.mat", "x/tracts.geojson"),
+                  repo_url = "https://zenodo.org/records/1", file_url = "u", file_location = NA_character_)
+  s$file_name <- basename(s$file_path)
+  # the .shp was downloaded already
+  shp <- s[1, ]
+  shp$file_path <- "gis/roads.shp"; shp$file_name <- "roads.shp"; shp$file_location <- "x/roads.shp"
+  expect_equal(which(.repro_named_files(rbind(s, shp), 'st_read("gis/roads.shp")')), 1:2)
+  shp$file_location <- NA_character_
+  expect_equal(which(.repro_named_files(rbind(s, shp), 'st_read("gis/roads.shp")')), c(1:2, 11))
+  expect_equal(which(.repro_named_files(s, 'gpd.read_file(DATA / "regions.gdb")')), 6:7)
+  expect_equal(which(.repro_named_files(s, "load('results')")), 8)
+  expect_equal(which(.repro_named_files(s, "load m/results")), 8)
+  # to_crs() converts, it does not save
+  expect_equal(which(.repro_named_files(s, 'geo = gpd.read_file(RAW / "tracts.geojson").to_crs(3857)')), 10)
+  expect_false(any(.repro_named_files(s, 'geo.to_file(OUT / "tracts.geojson")')))
+  # at the end of a sentence in a comment
+  expect_equal(which(.repro_named_files(s, "# the areas are in tracts.geojson.")), 10)
+})
+
+test_that(".repro_leave_out_records leaves out logs and lists of files, and nothing else", {
+  dir <- withr::local_tempdir()
+  log <- c('{"type":"thread.started","thread_id":"a1"}',
+           '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I read the files"}}',
+           '{"type":"item.completed","item":{"id":"item_1","exit_code":0,"command":"ls"}}',
+           '{"type":"turn.completed","usage":{"input_tokens":512,"output_tokens":31}}')
+  trial <- '[{"trial_type":"html-keyboard-response","rt":512,"response":"f"},{"trial_type":"survey","rt":803}]'
+  s <- data.frame(file_name = c(rep("events.jsonl", 12), sprintf("sub-%02d_task.json", 1:12), "events.jsonl"),
+                  file_path = c(sprintf("runs/%02d/events.jsonl", 1:12), sprintf("data/sub-%02d_task.json", 1:12),
+                                "other/events.jsonl"),
+                  repo_url = c(rep("https://github.com/a/b", 24), "https://osf.io/abcde"),
+                  file_url = "u", file_location = NA_character_)
+  asked <- integer(0)
+  fetch <- function(rows) {
+    asked <<- c(asked, rows)
+    vapply(rows, function(i) {
+      f <- file.path(dir, paste0(i, "_", s$file_name[i]))
+      writeLines(if (grepl("events", s$file_name[i])) log else trial, f)
+      f
+    }, character(1))
+  }
+  out <- .repro_leave_out_records(s, rep(TRUE, 25), fetch)
+  # three files of each group are looked at
+  expect_equal(sort(asked), c(1, 6, 12, 13, 18, 24))
+  # the logs are left out, the three that were fetched too
+  expect_equal(which(!is.na(out$left_out)), 1:12)
+  expect_true(all(is.na(out$file_location[1:12])))
+  expect_match(out$left_out[1], "12 files such as events.jsonl, logs", fixed = TRUE)
+  # nor are they fetched later; the data and the one log of another repository are
+  expect_equal(which(.repro_fetchable(out)), setdiff(13:25, c(13, 18, 24)))
+
+  # one file that is not such a record, or cannot be fetched, and all are kept
+  mixed <- function(rows) {
+    f <- fetch(rows)
+    writeLines(trial, f[rows == 6])
+    f
+  }
+  expect_null(.repro_leave_out_records(s[1:12, ], rep(TRUE, 12), mixed)$left_out)
+  expect_null(.repro_leave_out_records(s[1:12, ], rep(TRUE, 12), \(rows) rep(NA_character_, length(rows)))$left_out)
+  # fewer than 10 files, files in an archive, and files the code does not name
+  asked <- integer(0)
+  expect_equal(.repro_leave_out_records(s[1:9, ], rep(TRUE, 9), fetch), s[1:9, ])
+  z <- s
+  z$archive_member <- z$file_path
+  expect_equal(.repro_leave_out_records(z, rep(TRUE, 25), fetch), z)
+  expect_equal(.repro_leave_out_records(s, rep(FALSE, 25), fetch), s)
+  withr::with_options(list(metacheck.sample_similar = FALSE),
+                      expect_equal(.repro_leave_out_records(s, rep(TRUE, 25), fetch), s))
+  expect_length(asked, 0)
+
+  # empty files are not looked at: the three come from the others
+  e <- s[1:12, ]
+  e$file_size <- c(rep(0, 10), 50, 50)
+  asked <- integer(0)
+  left <- .repro_leave_out_records(e, rep(TRUE, 12), fetch)$left_out
+  expect_match(left[1], "logs", fixed = TRUE)
+  expect_equal(asked, 11:12)
+  e$file_size <- 0
+  asked <- integer(0)
+  left <- .repro_leave_out_records(e, rep(TRUE, 12), fetch)$left_out
+  expect_match(left[1], "12 files such as events.jsonl, which are empty", fixed = TRUE)
+  expect_length(asked, 0)
+
+  # the scripts that need the files that were left out
+  code <- list("name.py" = 'x = open(run / "events.jsonl")', "folder.py" = 'os.listdir("runs/01")',
+               "ext.py" = 'glob("*.jsonl")', "comment.py" = c("# reads events.jsonl", "x = 1"),
+               "save.py" = 'df.to_json("events.jsonl")', "data.py" = 'glob("data/*.json")',
+               "above.py" = 'ROOT = Path("runs"); pd.read_csv(ROOT / "x.csv")')
+  need <- .repro_needs_left_out(out, code, "Python")
+  expect_equal(need$script, c("name.py", "folder.py", "ext.py"))
+  expect_equal(unique(need$file), out$left_out[1])
+  expect_equal(nrow(.repro_needs_left_out(s, code, "Python")), 0)
+  # a pattern of an extension that other files have too says nothing
+  other <- out
+  other$file_name[13] <- "answers.jsonl"
+  expect_equal(.repro_needs_left_out(other, code, "Python")$script, c("name.py", "folder.py"))
+
+  # such a script is not a failure of the code
+  rr <- data.frame(file_name = c("name.py", "x.py"), outcome = c("not_parsed", "errored"), error = c("", "boom"),
+                   error_type = NA_character_, stdout = "", stderr = "")
+  lab <- .repro_relabel_outcomes(rr, list("name.py" = "", "x.py" = ""), "Python", "process", out, dir,
+                                 character(0), need[1, ])
+  expect_equal(lab$run_results$outcome, c("not_downloaded", "errored"))
+  expect_equal(lab$run_results$checked[1], "not_checkable")
+  expect_match(.repro_not_downloaded_text(lab$not_downloaded), "12 files such as events.jsonl", fixed = TRUE)
 })
 
 test_that(".repro_named_files does not fetch a file the code only saves", {
@@ -5596,4 +5748,44 @@ test_that("an install that fails for a missing system library is classified syst
     "error: 'Rf_allocSExp' was not declared in this scope\nmake: *** [foo.o] Error 1\nERROR: compilation failed for package 'foo'"),
     "compile_failure")
   expect_equal(.repro_classify_install_message("installation of package 'x' had non-zero exit status"), "compile_failure")
+})
+
+test_that("similar tables are sampled before a run, and fetched when the code needs them", {
+  files <- data.frame(file_name = c(sprintf("sub-%02d.csv", 1:12), "all.csv", "a.R", "config.json"), file_size = 1000,
+                      repo_url = "https://zenodo.org/records/1", file_location = NA_character_)
+  files$file_path <- c(paste0("data/", files$file_name[1:12]), files$file_name[13:15])
+  files$file_url <- paste0("https://zenodo.org/", files$file_name)
+  held <- c(rep(TRUE, 12), rep(FALSE, 3))
+  expect_equal(.run_download_want(files), rep(TRUE, 15))
+  expect_equal(.run_download_want(files, sampled = TRUE), !held)
+  # not when every file is to be read, nor from an archive that brings them all
+  withr::with_options(list(metacheck.sample_similar = FALSE),
+                      expect_equal(.run_download_want(files, sampled = TRUE), rep(TRUE, 15)))
+  expect_equal(.run_download_want(transform(files, repo_url = "https://github.com/a/b"), sampled = TRUE), rep(TRUE, 15))
+  # fewer than ten are no group
+  expect_equal(.run_download_want(files[4:15, ], sampled = TRUE), rep(TRUE, 12))
+
+  # code_check, which downloads first, does not ask for them either
+  asked <- NULL
+  local_mocked_bindings(download_repo_files = function(files, ...) {
+    asked <<- files$file_name
+    files
+  })
+  withr::with_options(list(metacheck.download_for_run = TRUE),
+    .code_predownload(transform(files, language = code_lang(file_name)), 100, 500, FALSE))
+  expect_equal(asked, files$file_name[!held])
+
+  # three of them are on disk after data_check's look
+  files$file_location[c(1, 6, 12, 13:15)] <- "x"
+  rest <- held & is.na(files$file_location)
+  none <- rep(FALSE, 15)
+  expect_equal(.repro_named_files(files, "d <- read.csv('all.csv')"), none)
+  expect_equal(which(.repro_named_files(files, "d <- read.csv('data/sub-04.csv')")), 4)
+  # a script that lists files would take the three for all, whichever way
+  for (code in c("f <- list.files(folder)", "for f in os.listdir(p):", "p.iterdir()", "f <- list.files()",
+                 "d <- arrow::open_dataset(folder)", "files = dir(fullfile(p, 'x'));"))
+    expect_equal(.repro_named_files(files, code), rest, info = code)
+  # also from the deposit of others
+  expect_equal(.repro_named_files(files, "f <- list.files(folder)", by_extension = FALSE), rest)
+  expect_false(.repro_lists_files("dir.create('out'); globals(); x$dir <- 1"))
 })

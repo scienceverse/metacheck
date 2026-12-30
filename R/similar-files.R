@@ -84,6 +84,24 @@
   out
 }
 
+# Which of the rows `rows` of `files` are in a group of which .similar_plan()
+# opens a sample: by top folder, or by the folder each file is in
+.in_similar_group <- function(files, rows) {
+  if (length(rows) < 10L) return(rep(FALSE, length(rows)))
+  !is.na(.similar_groups(files, rows, folder = "top")[rows]) |
+    !is.na(.similar_groups(files, rows, folder = "dir")[rows])
+}
+
+# The files of a listing that data_check samples when there are many: tables of
+# data, and text files, which can hold one (.data_sample_similar())
+.is_sampled_kind <- function(files) {
+  name <- as.character(files$file_name %||% basename(files$file_path))
+  type <- files$data_type %||% data_classify_files(name, files$file_path %||% name, group = files$repo_url)
+  format <- files$data_format %||% data_format(tolower(tools::file_ext(name)))
+  ((type %in% "data" & format %in% "tabular") | grepl("[.](txt|iqdat)$", name, ignore.case = TRUE)) &
+    !.is_readable_archive(name)
+}
+
 # The words that recur in the names of a group of files, one text per file.
 # A folder can hold different tables side by side, told apart only by their
 # names: "..._optimal.csv" beside "..._error_util.csv" (tzfsq_v4), or
@@ -327,4 +345,149 @@
     similar_to[setdiff(idx, smp)] <- addr[smp[[1]]]
   }
   similar_to
+}
+
+# Whether a file is a record that a program kept of its own run and that holds
+# no data: "log" for a log of events, "file list" for a list of files,
+# "checksums" for the checksums of files, NA for any other file and when this is
+# not certain. JSON files, .log files and checksum files are looked at. Used to leave out groups
+# of such files the code names, of which one repository can hold thousands
+# (.repro_leave_out_records()). A mistake here keeps a script from being tried,
+# so a file counts only when nothing speaks for data:
+# - a log has records with different fields, most of which name an event only a
+#   program's log has (a step of an AI assistant), or records that all have a
+#   level such as "info" and a message. No field of a record (with a level, nor
+#   of an object in it) holds a number other than times, sizes, counts, costs
+#   and identifiers. The log of an experiment ("trial_started", "response")
+#   names other events;
+# - a list of files has records that each hold a path and a checksum, or a full
+#   path on a computer and, in most of them, a second path, and no other
+#   number.
+# Settings and results of single runs do not count: 400 files of
+# medrxiv 2026.11.03.26367147v1 ("status": "byte_identical", "exit_code": 0)
+# are results a script can count. The extension .log says nothing: PsychoPy and
+# Presentation also give it to the recording of an experiment, see
+# .text_program_log(). Of the 9,590 JSON files in authors'
+# repositories that were on disk for other evaluations, nine counted, all lists
+# of files, and of 1,878 .log files none (2026-12-30).
+.program_record_re <- "[.](json|jsonl|ndjson|log|md5|sha1|sha224|sha256|sha384|sha512)$"
+.program_record <- function(path, max_bytes = 20 * 1024^2) {
+  if (length(path) != 1L || is.na(path) || !file.exists(path)) return(NA_character_)
+  size <- file.size(path)
+  if (!grepl(.program_record_re, path, ignore.case = TRUE) || size == 0 || size > max_bytes)
+    return(NA_character_)
+  parse <- function(s) tryCatch(jsonlite::fromJSON(s, simplifyVector = FALSE), error = function(e) NULL)
+  is_object <- function(z) is.list(z) && length(z) > 0 && !is.null(names(z))
+  is_text <- function(z) is.character(z) && length(z) == 1L && !is.na(z)
+  lines <- tryCatch(.utf8_lines(readLines(path, warn = FALSE)), error = function(e) character(0))
+  lines <- lines[nzchar(trimws(lines))]
+  if (!length(lines)) return(NA_character_)
+  if (grepl("[.]log$", path, ignore.case = TRUE)) return(if (.text_program_log(lines)) "log" else NA_character_)
+  if (!grepl("json", tools::file_ext(path), ignore.case = TRUE)) {
+    # "<checksum>  <file>", only a checksum, or "SHA256 (<file>) = <checksum>"
+    sum_re <- "([0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{56}|[0-9a-f]{64}|[0-9a-f]{96}|[0-9a-f]{128})"
+    checksums <- grepl(paste0("^\\s*", sum_re, "(\\s+\\S.*)?$|^[A-Z0-9-]+ ?\\(.+\\) ?= ?", sum_re, "\\s*$"),
+                       lines, perl = TRUE, ignore.case = TRUE)
+    return(if (all(checksums)) "checksums" else NA_character_)
+  }
+  if (grepl("[.]json$", path, ignore.case = TRUE)) {
+    x <- parse(paste(lines, collapse = "\n"))
+  } else {
+    # one record per line; of a long file, 300 lines spread evenly
+    x <- lapply(lines[unique(round(seq(1, length(lines), length.out = min(300, length(lines)))))], parse)
+  }
+  if (!is.list(x) || !length(x)) return(NA_character_)
+  records <- if (is.null(names(x)) && all(vapply(x, is_object, logical(1)))) x
+
+  if (length(records) > 1L) {
+    text_of <- function(field) vapply(records, function(r)
+      if (is_text(r[[field]])) tolower(r[[field]]) else NA_character_, character(1))
+    level <- text_of("level")
+    if (all(is.na(level))) level <- text_of("severity")
+    message <- !is.na(text_of("message")) | !is.na(text_of("msg"))
+    levels <- all(message & level %in% c("trace", "debug", "info", "notice", "warn", "warning",
+                                         "error", "critical", "fatal"))
+    type <- text_of("type")
+    ai <- paste0("^(assistant|tool[_-](use|result|call)s?|(thread|turn|item)[.](started|updated|completed|failed)|",
+                 "response_item|event_msg|session_meta|turn_context)$")
+    fields <- unique(vapply(records, function(r) paste(sort(names(r)), collapse = "\r"), character(1)))
+    # (a conversation that is the data of a study has the same fields in each
+    # record, "type" and "text")
+    steps <- (length(fields) > 1L || any(type %in% "session_meta")) && !anyNA(type) && any(grepl(ai, type)) &&
+      mean(grepl(ai, type) | type %in% c("user", "system", "summary", "progress", "attachment",
+                                         "queue-operation", "file-history-snapshot")) > 0.5
+    if ((levels && .json_only_bookkeeping(records, depth = 2L)) ||
+        (steps && .json_only_bookkeeping(records, depth = 1L))) return("log")
+  }
+
+  lists <- if (length(records)) list(records) else if (is_object(x))
+    Filter(function(z) is.list(z) && length(z) > 0 && is.null(names(z)) &&
+             all(vapply(z, is_object, logical(1))), x)
+  is_path <- function(z) is_text(z) && !grepl("\\s|^[a-z]+://", z) && grepl("[/\\\\]|[.][A-Za-z0-9]{1,8}$", z)
+  # 2 for a path with a checksum or a second path, 1 for a full path, else 0
+  of_file <- function(r) {
+    paths <- r[vapply(r, is_path, logical(1))]
+    checksum <- any(vapply(r, function(z)
+      is_text(z) && grepl("^(sha[0-9]+[:-]|md5[:-])?([0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64}|[0-9a-f]{128})$", z),
+      logical(1)))
+    if (length(paths) && checksum) return(2)
+    full <- any(vapply(paths, grepl, logical(1), pattern = "^(/|[A-Za-z]:[/\\\\])[^/\\\\]+[/\\\\]"))
+    if (full) min(length(paths), 2) else 0
+  }
+  file_list <- function(l) {
+    n <- vapply(l, of_file, numeric(1))
+    all(n > 0) && mean(n == 2) >= 0.8
+  }
+  if (length(lists) && all(vapply(lists, file_list, logical(1))) && .json_only_bookkeeping(x))
+    return("file list")
+  NA_character_
+}
+
+# Whether the lines of a .log file are the log of a program without data: each
+# entry begins with a calendar date, a time and, among the next words, a level
+# such as "INFO" or "ERROR". The recording of an experiment has other lines
+# (PsychoPy: "5.2574 WARNING ...", with the seconds since the start, and the
+# levels EXP and DATA; Presentation: a table). An entry that is not a warning or
+# an error holds no decimal number and no "name = number", which could be the
+# result of a simulation ("INFO epoch 3 loss=0.23"), and lines that are not an
+# entry only follow a warning or an error, as its details.
+.text_program_log <- function(lines) {
+  lines <- sub("^\ufeff", "", lines)
+  entry_re <- paste0("^\\s*\\[?[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2})?([.,][0-9]+)?",
+                     "(Z|\\s?[+-][0-9]{2}:?[0-9]{2})?\\]?[\\s:|,-]+(\\S+[\\s:|-]+){0,2}?",
+                     "\\[?(TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|CRITICAL|FATAL)\\b\\]?")
+  entry <- grepl(entry_re, lines, perl = TRUE)
+  if (!entry[1]) return(FALSE)
+  problem <- grepl(paste0(sub("\\(TRACE.*$", "", entry_re), "(WARN|WARNING|ERROR|CRITICAL|FATAL)\\b"),
+                   lines, perl = TRUE)
+  # the entry each line belongs to
+  of_problem <- problem[which(entry)[cumsum(entry)]]
+  message <- sub(entry_re, "", lines, perl = TRUE)
+  value <- grepl("(^|[^0-9.A-Za-z])-?[0-9]*[.][0-9]+($|[^0-9.])|[=:]\\s*-?[0-9]", message, perl = TRUE)
+  all(of_problem | (entry & !value))
+}
+
+# Whether every number in `x`, a JSON value as nested lists, stands in a field
+# that says when, how long, how large, how many or which one ("mtime_ns",
+# "size", "total_tokens", "exit_code", "line"). A number written as text counts
+# as a number. With `depth`, only the numbers in the fields of each record of
+# `x` (1) and in the objects directly in it (2) are looked at: a log holds whole
+# settings files and tool descriptions further down.
+.json_only_bookkeeping <- function(x, depth = Inf) {
+  key_re <- paste0("(^|_)(tokens?|time|timestamp|ts|date|started|finished|created|updated|elapsed|duration|",
+                   "timeout|ms|ns|secs?|seconds|size|bytes|lines?|offset|limit|port|pid|uid|gid|mode|version|",
+                   "attempts?|retries|retry|exit|code|seq|index|idx|id|uuid|depth|requests?|calls?|count|",
+                   "ordinal|cost)(_|$)")
+  ok <- function(z, key, level) {
+    if (is.list(z)) {
+      if (level >= depth && level > 0) return(TRUE)
+      keys <- names(z) %||% rep(key, length(z))
+      return(all(vapply(seq_along(z), function(i) ok(z[[i]], keys[i], level + 1), logical(1))))
+    }
+    number <- is.numeric(z) || (is.character(z) && any(grepl("^\\s*-?[0-9]*[.]?[0-9]+([eE][-+]?[0-9]+)?\\s*$", z)))
+    # "totalAPIDuration" as "total_api_duration"
+    key <- gsub("([a-z0-9])([A-Z])", "\\1_\\2", gsub("([A-Z])([A-Z][a-z])", "\\1_\\2", key))
+    !number || grepl(key_re, tolower(key), perl = TRUE)
+  }
+  if (is.finite(depth)) all(vapply(x, ok, logical(1), key = "", level = 0)) else ok(x, "", 0)
 }

@@ -527,3 +527,74 @@ test_that("of many files on disk with the same columns 3 are read in full", {
   utils::write.csv(data.frame(id = 1, rt = 1:5000, acc = 1), file.path(dir, "p01", "trials.csv"), row.names = FALSE)
   expect_equal(sum(is.na(.data_similar_on_disk(files, which(trials))[trials])), 4)
 })
+
+test_that(".program_record knows logs and lists of files, and leaves data alone", {
+  dir <- withr::local_tempdir()
+  kind <- function(lines, ext = "json") {
+    f <- file.path(dir, paste0("x.", ext))
+    writeLines(lines, f)
+    .program_record(f)
+  }
+  # the log of an AI assistant, and of a program
+  expect_equal(kind(c('{"type":"user","message":{"role":"user","content":"Read the data"}}',
+                      '{"type":"assistant","uuid":"a","message":{"role":"assistant","usage":{"input_tokens":3}}}',
+                      '{"type":"assistant","uuid":"b","message":{"role":"assistant"},"durationMs":12}'), "jsonl"), "log")
+  expect_equal(kind(c('{"level":"info","time":1785186618,"message":"started"}',
+                      '{"level":"error","time":1785186619,"message":"no such file"}'), "jsonl"), "log")
+  expect_equal(kind(c('{"timestamp":"2026-10-06T00:12:01Z","type":"session_meta","payload":{"id":"a1"}}',
+                      '{"timestamp":"2026-10-06T00:12:02Z","type":"event_msg","payload":{"model_context_window":258400}}'),
+                    "jsonl"), "log")
+  # lists of files
+  expect_equal(kind('{"files":[{"path":"data/a.csv","sha256":"f62f0441c8c1903d87ac88a4c6c2c14ab4f5d926f957372a362e89e5d6211f61","size":12}]}'),
+               "file list")
+  expect_equal(kind('{"readonly":[{"source":"/opt/x/data/a.csv","target":"data/a.csv"}]}'), "file list")
+
+  # data: trials, the events of an experiment, a conversation, posts, stimuli
+  expect_true(is.na(kind('[{"trial_type":"stroop","rt":512},{"trial_type":"survey","response":"yes"}]')))
+  expect_true(is.na(kind(c('{"event":"trial_started","time":1.2}', '{"event":"response","key":"f","time":1.9}'), "jsonl")))
+  expect_true(is.na(kind('[{"type":"user","text":"Hello"},{"type":"assistant","text":"Hi"}]')))
+  expect_true(is.na(kind(c('{"id":1,"created_at":"2026-01-02","text":"a post"}',
+                           '{"id":2,"created_at":"2026-01-03","text":"a reply","reply_to":1}'), "jsonl")))
+  expect_true(is.na(kind('[{"image":"img/a.png","condition":"old"},{"image":"img/b.png","condition":"new"}]')))
+  # a log or a list of files with a measured value
+  expect_true(is.na(kind(c('{"type":"item.completed","score":0.81}', '{"type":"turn.completed","text":"x"}'), "jsonl")))
+  expect_true(is.na(kind('{"files":[{"path":"a.wav","md5":"0123456789abcdef0123456789abcdef","loudness":61.2}]}')))
+  # the settings or the result of one run: a script may count them
+  expect_true(is.na(kind('{"session_id":"R023","status":"byte_identical","exit_code":0}')))
+  # not JSON, not complete, not there
+  expect_true(is.na(kind("a,b\n1,2", "csv")))
+  expect_true(is.na(kind('{"type":"item.completed"', "jsonl")))
+  expect_true(is.na(kind(character(0), "jsonl")))
+  expect_true(is.na(.program_record(file.path(dir, "none.json"))))
+})
+
+test_that(".program_record knows checksums and the logs of programs, not the recordings of experiments", {
+  dir <- withr::local_tempdir()
+  kind <- function(lines, ext = "log") {
+    f <- file.path(dir, paste0("x.", ext))
+    writeLines(lines, f)
+    .program_record(f)
+  }
+  sha <- strrep("1165c1e6", 8)
+  expect_equal(kind(c(paste0(sha, "  data/a.csv"), paste0(sha, " *b c.csv")), "sha256"), "checksums")
+  expect_equal(kind(strrep("0a1b2c3d", 4), "md5"), "checksums")
+  expect_equal(kind(paste0("SHA256 (a.csv) = ", sha), "sha256"), "checksums")
+  expect_true(is.na(kind(c(paste0(sha, "  a.csv"), "a,b"), "sha256")))
+  # checksums under another extension are not looked at
+  expect_true(is.na(kind(sha, "txt")))
+
+  expect_equal(kind(c("2026-09-08T00:28:22.577609Z ERROR codex_core::tools::router: verification failed",
+                      '    "rings": 34, 0.21', "2026-09-08T00:28:23Z  INFO done")), "log")
+  expect_equal(kind(c("2026-09-08 10:00:01,123 - root - INFO - reading a.csv", "2026-09-08 10:00:02,001 - root - WARNING - slow")), "log")
+  expect_equal(kind("[2026-09-08 10:00:01] [error] no such file"), NA_character_)
+  # PsychoPy, Presentation, a table
+  expect_true(is.na(kind("12.5893 \tWARNING \tUser requested fullscreen with size [2560 1440]")))
+  expect_true(is.na(kind(c("5.25 \tEXP \tCreated window1", "6.79 \tDATA \tKeypress: f"))))
+  expect_true(is.na(kind(c("2026-01-02 10:00:01 INFO start", "2026-01-02 10:00:02 DATA Keypress: f"))))
+  expect_true(is.na(kind(c("Scenario - dp_emo", "49\t601\tPicture\tinst\t17053185"))))
+  expect_true(is.na(kind(c("subject,date,rt", "1,2020-11-16,512"))))
+  # results: a value in an entry, or a table below it
+  expect_true(is.na(kind("2026-01-02 10:00:01 INFO epoch 3 loss=0.23")))
+  expect_true(is.na(kind("2026-01-02 10:00:01 INFO accuracy 0.81")))
+  expect_true(is.na(kind(c("2026-01-02 10:00:01 INFO results", "a 12 13"))))
+})
