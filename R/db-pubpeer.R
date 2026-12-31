@@ -4,7 +4,11 @@
 #'
 #' @param doi a vector of paper DOIs
 #'
-#' @returns a dataframe with information from pubpeer
+#' @returns a data frame with one row per DOI: `doi`, `total_comments`, `url`
+#'   (the PubPeer page), `users` (who commented), `last_comment` (the date of
+#'   the last comment, as YYYY-MM-DD) and `notices` (the kinds of notice PubPeer
+#'   lists for the paper, such as "Retracted" or "Expression of concern"). NULL
+#'   when PubPeer did not answer
 #' @export
 #'
 #' @examples
@@ -48,7 +52,9 @@ pubpeer_comments <- function(doi) {
         doi = fb$id,
         total_comments = fb$total_comments,
         url = fb$url,
-        users = paste(trimws(fb$users), collapse = ", ")
+        users = paste(trimws(fb$users), collapse = ", "),
+        last_comment = substr(fb$last_commented_at %||% NA_character_, 1, 10),
+        notices = .pubpeer_notices(fb$updates)
       )
     }) |>
       do.call(dplyr::bind_rows, args = _)
@@ -58,7 +64,9 @@ pubpeer_comments <- function(doi) {
         doi = tolower(doi),
         total_comments = 0,
         url = NA_character_,
-        users = NA_character_
+        users = NA_character_,
+        last_comment = NA_character_,
+        notices = NA_character_
       )
     } else {
       # a DOI reported twice keeps its first feedback (no duplicated rows)
@@ -73,4 +81,25 @@ pubpeer_comments <- function(doi) {
   } else {
     return(NULL) # Request failed
   }
+}
+
+#' The kinds of notice PubPeer lists for a paper
+#'
+#' A notice is often listed twice (from Crossref and from PubMed), so each kind
+#' is named once.
+#'
+#' @param updates the `updates` of one paper in PubPeer's answer
+#'
+#' @returns the kinds, separated by commas, or NA when there are none
+#' @keywords internal
+#' @noRd
+.pubpeer_notices <- function(updates) {
+  kinds <- vapply(updates, \(u) {
+    as.character(u$content$type %||% u$type %||% NA_character_)
+  }, character(1))
+  kinds <- unique(tolower(trimws(kinds[!is.na(kinds)])))
+  kinds <- kinds[nzchar(kinds)]
+  if (!length(kinds)) return(NA_character_)
+  substr(kinds, 1, 1) <- toupper(substr(kinds, 1, 1))
+  paste(kinds, collapse = ", ")
 }

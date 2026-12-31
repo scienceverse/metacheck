@@ -10,7 +10,11 @@ pubpeer_comments(doi)
 \item{doi}{a vector of paper DOIs}
 }
 \value{
-a dataframe with information from pubpeer
+a data frame with one row per DOI: \code{doi}, \code{total_comments}, \code{url}
+(the PubPeer page), \code{users} (who commented), \code{last_comment} (the date of
+the last comment, as YYYY-MM-DD) and \code{notices} (the kinds of notice PubPeer
+lists for the paper, such as "Retracted" or "Expression of concern"). NULL
+when PubPeer did not answer
 }
 \description{
 Takes a DOI, and retrieves information from pubpeer related to post-publication peer review comments.

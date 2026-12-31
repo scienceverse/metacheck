@@ -69,6 +69,27 @@ test_that("pubpeer_comments: one DOI is sent as an array; feedback without id or
   expect_equal(r$total_comments, c(3, 0))   # one row per DOI, first feedback
 })
 
+test_that("pubpeer_comments gives the date of the last comment and each kind of notice once", {
+  answer <- list(feedbacks = list(
+    list(id = "10.1/a", total_comments = 3, url = "u", users = "a",
+         last_commented_at = "2023-07-07 11:32:05",
+         updates = list(
+           list(type = "RETRACTED", content = list(type = "Retracted")),
+           list(type = "RETRACTED", content = list(type = "Retracted")),
+           list(type = "EXPRESSION OF CONCERN"))),
+    list(id = "10.1/b", total_comments = 1, url = "v", users = "b", updates = list())))
+  local_mocked_bindings(req_perform = function(req, ...) {
+    httr2::response_json(body = answer)
+  }, .package = "httr2")
+  r <- pubpeer_comments(c("10.1/a", "10.1/b", "10.1/c"))
+  expect_equal(r$last_comment, c("2023-07-07", NA, NA))
+  expect_equal(r$notices, c("Retracted, Expression of concern", NA, NA))
+
+  # the same columns when no paper has comments
+  answer <- list(feedbacks = list())
+  expect_named(pubpeer_comments("10.1/a"), names(r))
+})
+
 test_that("check_orcid is FALSE for NA or an X before the check digit (U14)", {
   withr::local_options(scienceverse.verbose = FALSE)
   expect_false(check_orcid(NA))
