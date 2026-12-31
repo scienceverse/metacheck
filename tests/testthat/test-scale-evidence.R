@@ -302,3 +302,29 @@ test_that(".code_score_statements reads a notebook, and one without code cells g
   expect_equal(basename(st$code_file), "code.ipynb")
   expect_true(all(c("wb_1", "wb_2", "wb_3") %in% st$words[[1]]))
 })
+
+test_that(".code_statements_for leaves out only statements that give fewer than two columns", {
+  d <- withr::local_tempdir()
+  writeLines(c("items <- c(\"rse1\", \"rse2\")", "psych::alpha(dat[, items])",
+               "dat$tot <- dat$a1 + dat$a2", "dat$One <- dat$a1 + dat$zz",
+               "dat$b <- rowMeans(select(dat, starts_with(\"bsc\")))",
+               "dat$p <- rowMeans(dat[, paste0(\"pp\", 1:3)])",
+               "dat$same <- dat$Q1 + dat$q1"), file.path(d, "a.R"))
+  writeLines("COMPUTE hz = MEAN(h1 TO h3).", file.path(d, "b.sps"))
+  st <- metacheck:::.code_score_statements(file.path(d, c("a.R", "b.sps")))
+  files <- list(c("RSE1", "rse2"), c("a1", "A2", "b"), c("a1", "tot"), c("bsc_x", "bsc_y"),
+                c("pp1", "pp3"), c("Q1", "q1"), c("h1", "h2", "h3"), c("none", "of"), character(0))
+  taken <- 0
+  for (nm in files) {
+    n <- vapply(seq_len(nrow(st)), function(i)
+      length(metacheck:::.code_statement_columns(st[i, ], nm, attr(st, "sets"))), 0L)
+    kept <- metacheck:::.code_statements_for(st, nm)
+    expect_true(all(which(n >= 2) %in% kept))
+    taken <- taken + sum(n >= 2)
+  }
+  expect_gte(taken, 6)
+  expect_length(metacheck:::.code_statements_for(st, "none"), length(attr(st, "lookup")$open))
+  expect_length(metacheck:::.code_statements_for(st[0, ], "a1"), 0)
+  expect_length(metacheck:::.code_statements_for(NULL, "a1"), 0)
+  expect_error(metacheck:::.code_statements_for(bad_arg))
+})

@@ -82,6 +82,9 @@
 #'   worked out from `plan` and `structure_df`. A caller that rewrites many
 #'   scripts against one plan gives it, so that the files are looked up on
 #'   disk once and not again for every script. `NULL` (default) looks them up.
+#' @param plan_names optional: the names in `plan`, prepared for comparing.
+#'   Given for the same reason as `plan_sources`. `NULL` (default) prepares
+#'   them.
 #'
 #' @returns a data frame with one row per referenced path, columns `ref` (the
 #'   path as written, or the full call text when `is_call`), `basename`,
@@ -106,7 +109,7 @@
 #' repro_rewrite_paths(code_text, "ex1/analysis.R", plan)
 repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
                                 structure_df = NULL, script_path = NULL,
-                                plan_sources = NULL) {
+                                plan_sources = NULL, plan_names = NULL) {
   empty <- data.frame(ref = character(0), basename = character(0),
                       matched = logical(0), target = character(0),
                       ambiguous = logical(0), n_candidates = integer(0),
@@ -120,7 +123,8 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
   # and later source(f): the code_file_refs() scan only sees a name in the call.
   # Kept below only when it resolves to one file, so it adds no missing file and
   # no ambiguous reference.
-  plan_base <- tolower(basename(gsub("\\\\", "/", plan$file_name)))
+  if (is.null(plan_names)) plan_names <- .repro_plan_names(plan)
+  plan_base <- plan_names$base
   assigned <- setdiff(.repro_assigned_names(code_text, lang), refs)
   assigned <- assigned[tolower(basename(gsub("\\\\", "/", assigned))) %in% plan_base]
   refs <- c(refs, assigned)
@@ -161,7 +165,7 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
   # extension is known to want the original, not the CSV re-export.
   orig_target <- if ("original_target" %in% names(plan))
     plan$original_target else rep(NA_character_, nrow(plan))
-  orig_ext <- tolower(tools::file_ext(orig_target %||% ""))
+  orig_ext <- plan_names$orig_ext
 
   # Pick the right column for a candidate row, given the reference's own
   # extension: the original when the reference names the pre-conversion
@@ -177,8 +181,7 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
 
   # The one candidate a reference's own path names, among files with one name
   # (see .repro_path_named()).
-  plan_current <- if ("current_path" %in% names(plan))
-    sub("^(\\./|/)+", "", gsub("\\\\", "/", plan$current_path)) else rep(NA_character_, nrow(plan))
+  plan_current <- plan_names$current
   named_by_path <- function(cand, ref) cand[.repro_path_named(plan_current[cand], ref, script_path)]
   # the one candidate nearest the script, when nothing else tells (see .repro_nearest_copy())
   nearest <- function(cand) cand[.repro_nearest_copy(plan_current[cand], script_path, plan_current)]
@@ -242,8 +245,8 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
   # spaces and punctuation. A piece of a name, a placeholder, a name built from a
   # variable or a file the script writes itself can look like another file, so
   # is not compared; a call row has already worked out what it can of its name.
-  plan_key <- .repro_name_key(plan_base)
-  plan_ext <- tolower(tools::file_ext(plan_base))
+  plan_key <- plan_names$key
+  plan_ext <- plan_names$ext
   not_compared <- c(.repro_built_names(code_text, lang),
                     unlist(repro_file_io(list(script = code_text), lang)$writes))
   other_spelling <- function(base, literal = TRUE) {
@@ -480,6 +483,23 @@ repro_rewrite_paths <- function(code_text, file_name, plan, lang = "R",
 .repro_call_parts <- function(e) {
   parts <- as.list(e)
   parts[!vapply(seq_along(parts), function(k) identical(parts[[k]], quote(expr = )), logical(1))]
+}
+
+# The names in a plan as repro_rewrite_paths() compares them, one element per
+# row: worked out once for all scripts of a deposit, as doing it again for each
+# of 1,583 scripts took 4 minutes with 44,182 files (#839). `base` is the file
+# name in lower case, `key` and `ext` that name for comparing spellings and its
+# extension, `current` the path in the deposit, and `orig_ext` the extension of
+# a converted table's original.
+.repro_plan_names <- function(plan) {
+  n <- NROW(plan)
+  if (!n || !"file_name" %in% names(plan)) return(NULL)
+  base <- tolower(basename(gsub("\\\\", "/", plan$file_name)))
+  orig <- if ("original_target" %in% names(plan)) plan$original_target else rep(NA_character_, n)
+  list(base = base, key = .repro_name_key(base), ext = tolower(tools::file_ext(base)),
+       current = if ("current_path" %in% names(plan))
+         sub("^(\\./|/)+", "", gsub("\\\\", "/", plan$current_path)) else rep(NA_character_, n),
+       orig_ext = tolower(tools::file_ext(orig)))
 }
 
 # A file name for comparing spellings: no extension, case, spaces or punctuation.

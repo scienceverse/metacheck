@@ -135,7 +135,7 @@
   if ((length(code_files) || !is.null(code_statements)) && length(nm)) {
     st <- code_statements %||%
       tryCatch(.code_score_statements(code_files), error = function(e) NULL)
-    for (i in seq_len(if (is.null(st)) 0L else nrow(st))) {
+    for (i in .code_statements_for(st, nm)) {
       cols <- .code_statement_columns(st[i, ], nm, attr(st, "sets"))
       add(switch(st$kind[i], score = "script_score", reliability = "script_reliability",
                  "script_measurement"), list(cols), copies = TRUE)
@@ -646,6 +646,8 @@
 #' @param columns data_check's rows for the file's columns
 #' @param paper_text the text of the paper ("" when there is none)
 #' @param files the names (or paths) of the deposit's files
+#' @param deposit what the text and the files say, when the caller has it
+#'   already (.scale_deposit_features())
 #' @returns a list: rating_share (the share of the file's columns that are
 #'   ratings: numbers from at least -3 to at most 11, with 2 to 11 distinct
 #'   values), paper_scales (the paper mentions scale, subscale, Likert,
@@ -653,19 +655,31 @@
 #'   deposit has a pdf, docx, txt or md file whose name suggests a
 #'   questionnaire, materials or codebook)
 #' @noRd
-.scale_file_features <- function(columns, paper_text = "", files = character(0)) {
+.scale_file_features <- function(columns, paper_text = "", files = character(0),
+                                 deposit = .scale_deposit_features(paper_text, files)) {
   mn <- suppressWarnings(as.numeric(columns$min)); mx <- suppressWarnings(as.numeric(columns$max))
   nu <- suppressWarnings(as.numeric(columns$n_unique))
   rating <- is.finite(mn) & is.finite(mx) & mn >= -3 & mx <= 11 & !is.na(nu) & nu >= 2 & nu <= 11
+  c(list(rating_share = if (length(rating)) round(mean(rating), 3) else 0), deposit)
+}
+
+# The features of .scale_file_features() that are the same for every data
+# file of a deposit (paper_scales, docs): .scale_groups_by_rule() asks them
+# once per paper, as a deposit can have thousands of data files.
+.scale_deposit_features <- function(paper_text = "", files = character(0)) {
   txt <- tolower(paste(paper_text, collapse = " "))
   hits <- lengths(regmatches(txt, gregexpr(
     "\\b(scales?|subscales?|likert|questionnaires?|inventory|cronbach|alpha)\\b", txt)))
   b <- tolower(basename(files))
-  list(rating_share = if (length(rating)) round(mean(rating), 3) else 0,
-       paper_scales = hits >= 3,
+  list(paper_scales = hits >= 3,
        docs = any(tools::file_ext(b) %in% c("pdf", "docx", "txt", "md") &
                     grepl(.scale_doc_re, b) & !grepl("paper_text", b)))
 }
+
+# The columns of data_check's table that say which file a column is in: they
+# differ between two copies of a table, and change nothing about its scales
+# (see .scale_groups_by_rule()).
+.scale_own_file_cols <- c("paper_id", "repo_url", "source_file", "sheet", "group")
 
 # Words in a file name that suggest a questionnaire, materials or a codebook.
 .scale_doc_re <- paste0("questionnaire|survey|material|measure|item|instrument|scale|",
@@ -968,12 +982,13 @@
     st <- tryCatch(.code_score_statements(code), error = function(e) NULL)
     paper_parts[[key]] <<- list(code = code, statements = st, omv = omv, jasp = jasp, code_text = code_text,
                                 code_names = code_names,
-                                text = txt, files = nm[!is.na(nm)])
+                                features = .scale_deposit_features(txt, nm[!is.na(nm)]))
     paper_parts[[key]]
   }
 
   out <- list()
   carried <- logical(nrow(groups))
+  known <- new.env(parent = emptyenv())
   files <- intersect(names(previews), unique(ccol("source_file")))
   for (f in files) {
     d <- cdf[ccol("source_file") %in% f, , drop = FALSE]
@@ -1004,8 +1019,17 @@
                                   omv_files = pp$omv, jasp_files = pp$jasp)
     if (!nrow(sets)) next
     cands <- .scale_candidates_pool(sets)
-    cands <- .scale_candidate_properties(cands, d, cb, previews[[f]], pp$code_text, pp$code_names)
-    feats <- .scale_file_features(d, pp$text, pp$files)
+    # an exact copy of a table read before (a deposit can hold the same data in
+    # each of its repositories) has the properties found then
+    same <- digest::digest(list(pid, unclass(cands$columns), as.list(d[setdiff(names(d), .scale_own_file_cols)]),
+                             as.list(cb[intersect(c("label", "value_labels"), names(cb))]),
+                             as.list(previews[[f]])), algo = "xxhash64")
+    if (is.null(known[[same]])) {
+      given <- names(cands)
+      cands <- .scale_candidate_properties(cands, d, cb, previews[[f]], pp$code_text, pp$code_names)
+      known[[same]] <- cands[setdiff(names(cands), given)]
+    } else cands <- cbind(cands, known[[same]])
+    feats <- .scale_file_features(d, deposit = pp$features)
     p <- .scale_rule_probability(.scale_rule_signals(cands, feats), weights)
     keep <- .scale_candidates_select(cands, p, threshold, max_overlap)
     srcs <- intersect(.scale_candidate_sources, names(cands))

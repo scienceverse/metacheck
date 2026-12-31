@@ -11,7 +11,8 @@ repro_rewrite_paths(
   lang = "R",
   structure_df = NULL,
   script_path = NULL,
-  plan_sources = NULL
+  plan_sources = NULL,
+  plan_names = NULL
 )
 }
 \arguments{
@@ -46,6 +47,10 @@ this; the folders in the reference's own path still count.}
 worked out from \code{plan} and \code{structure_df}. A caller that rewrites many
 scripts against one plan gives it, so that the files are looked up on
 disk once and not again for every script. \code{NULL} (default) looks them up.}
+
+\item{plan_names}{optional: the names in \code{plan}, prepared for comparing.
+Given for the same reason as \code{plan_sources}. \code{NULL} (default) prepares
+them.}
 }
 \value{
 a data frame with one row per referenced path, columns \code{ref} (the
