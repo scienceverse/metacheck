@@ -1084,6 +1084,9 @@ test_that("the spellings of a statistic that had no family have the one of the o
   expect_equal(fam("g", "Hedges' g", "Cohens_d", "cohen-d", "Cohen d"), c("g", "g", "d", "d", "d"))
   expect_equal(fam("p.adj", "p adj", "p-val", "p-unc", "padj", "Exact Sig. (2-sided)", "Asymp. Sig. (2-tailed)",
                    "Sig. F Change", "Prob > F", "P>t", "P>|t|"), rep("p", 11))
+  # as a formula is read, with spaces around its sign; not a posterior probability
+  expect_equal(fam("Pr( > |t|)", "Pr( > F)", "p( > |t|)", "p(>|z|)", "P( > |\u03c72|)"), rep("p", 5))
+  expect_equal(fam("P(>0)", "P(b > 0)"), c(NA_character_, NA_character_))
   expect_equal(fam("NumDF", "numDF", "DenDF", "denDF"), c("df1", "df1", "df2", "df2"))
   expect_equal(fam("lwr", "2.5 %", "asymp.LCL", "upr", "97.5 %", "asymp.UCL"),
                rep(c("ci_lower", "ci_upper"), each = 3))

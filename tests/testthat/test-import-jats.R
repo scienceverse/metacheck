@@ -1079,3 +1079,41 @@ test_that("read - JATS: a table in the OASIS (CALS) model, as Taylor & Francis w
   .jats_cals_tables(x)
   expect_equal(as.character(x), before)
 })
+
+test_that("read - Elsevier: a formula straight in the text is read on one line", {
+  # Elsevier prints MathML with its parts on lines of their own, without
+  # an element around it
+  math <- function(...) {
+    parts <- c(...)
+    el <- ifelse(grepl("[0-9]", parts), "mn", ifelse(grepl("[A-Za-z]", parts), "mi", "mo"))
+    parts <- gsub("<", "&lt;", parts, fixed = TRUE)
+    paste0("<mml:math altimg=\"si1.svg\"><mml:mrow>\n",
+           paste0("  <mml:", el, ">", parts, "</mml:", el, ">", collapse = "\n"), "\n</mml:mrow></mml:math>")
+  }
+  x <- paste(readLines(fmt("elsevier_cases.xml"), warn = FALSE), collapse = "\n")
+  before <- read(fmt("elsevier_cases.xml"))
+  x <- sub("</ce:para>", paste0(
+    " The groups differed, ", math("t", "(", "202", ")", "=", "6", ".", "66"), ", ",
+    math("p", "<", ".", "0001"), ". The next sentence.</ce:para>"), x, fixed = TRUE)
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(x, f)
+  p <- read(f)
+  expect_true(paper_validate(p))
+  expect_true("The groups differed, t(202) = 6.66, p < .0001." %in% p$text$text)
+  expect_true("The next sentence." %in% p$text$text)
+  expect_equal(nrow(extract_p_values(p)), nrow(extract_p_values(before)) + 1)
+  expect_true(.0001 %in% extract_p_values(p)$p_value)
+})
+
+test_that("read - Elsevier: a math element with running text, as in articles of about 2002 to 2004, keeps its text", {
+  x <- paste(readLines(fmt("elsevier_cases.xml"), warn = FALSE), collapse = "\n")
+  old <- "<math altimg=\"si9.gif\">F(2,84)=9.40,<ce:hsp sp=\"0.35\"/>p&lt;.001<ce:hsp sp=\"0.35\"/>(d<inf>1</inf>=.18)</math>"
+  # straight in the text, and in a formula element
+  x <- sub("</ce:para>", paste0(" The first effect, ", old, ", was large. The second effect, <ce:formula>", old,
+                                "</ce:formula>, was too.</ce:para>"), x, fixed = TRUE)
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(x, f)
+  p <- read(f)
+  expect_true("The first effect, F(2,84)=9.40, p<.001 (d1=.18), was large." %in% p$text$text)
+  expect_true("The second effect, F(2,84)=9.40, p<.001 (d1=.18), was too." %in% p$text$text)
+})
