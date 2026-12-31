@@ -3,7 +3,7 @@
 # tar does not write.
 
 # One 512-byte tar header.
-tar_header <- function(name, size, type = "0", ustar = TRUE, prefix = "") {
+tar_header <- function(name, size, type = "0", ustar = TRUE, prefix = "", link = "") {
   h <- raw(512)
   put <- function(at, s) {
     b <- charToRaw(s)
@@ -15,6 +15,7 @@ tar_header <- function(name, size, type = "0", ustar = TRUE, prefix = "") {
   put(157, type)
   if (ustar) { put(258, "ustar"); put(264, "00") } else put(258, "ustar  ")
   if (nzchar(prefix)) put(346, prefix)
+  if (nzchar(link)) put(158, link)
   h[149:156] <- charToRaw("        ")
   put(149, sprintf("%06o", sum(as.integer(h))))
   h[155] <- as.raw(0)
@@ -233,6 +234,34 @@ test_that(".tar_fetch_members refuses a member whose path leaves the folder", {
   got <- .tar_fetch_members(p, c("../evil.txt", "ok.txt"), withr::local_tempdir())
   expect_equal(got$ok, c(FALSE, TRUE))
   expect_match(got$error[[1]], "path traversal")
+})
+
+test_that("a link in a tar is never followed to a place outside the archive (#996)", {
+  d <- withr::local_tempdir()
+  outside <- file.path(d, "outside"); dir.create(outside)
+  secret <- file.path(outside, "secret.csv"); writeLines("secret", secret)
+
+  # a folder that is a link, and a file stored below it
+  p <- write_tar(file.path(d, "folder.tar"),
+                 tar_entry("f", "", type = "2", link = outside), tar_entry("f/new.csv", "x"))
+  got <- .tar_fetch_members(p, "f/new.csv", file.path(d, "to"))
+  expect_true(got$ok)
+  expect_equal(readLines(got$path, warn = FALSE), "x")
+  expect_equal(list.files(outside), "secret.csv")
+
+  # a link to a file: the archive is not unpacked, so it is stored whole
+  for (type in c("1", "2")) {
+    p <- write_tar(file.path(d, "file.tar"),
+                   tar_entry("a.csv", "x"), tar_entry("link.csv", "", type = type, link = secret))
+    res <- .archive_unpack_to(p, "file.tar", file.path(d, "whole"))
+    expect_match(res, "it is a link")
+    expect_false(dir.exists(file.path(d, "whole")))
+  }
+  p <- write_tar(file.path(d, "none.tar"), tar_entry("a.csv", "x"), tar_entry("b/c.csv", "yz"))
+  res <- .archive_unpack_to(p, "none.tar", file.path(d, "whole"))
+  expect_setequal(res$path, c("a.csv", "b/c.csv"))
+  expect_equal(res$size[res$path == "b/c.csv"], 2)
+  expect_equal(readLines(secret), "secret")
 })
 
 test_that("download_repo_files fetches a tar member through .tar_fetch_members", local({

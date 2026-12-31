@@ -424,16 +424,15 @@ test_that(".unzip_all unpacks every member it can and says why not the others (#
 # Windows does not allow cannot be made on Windows to pack it.
 .test_tar_members <- function(members) {
   field <- function(x, n) c(charToRaw(x), raw(n - nchar(x, "bytes")))
-  out <- raw(0)
-  for (m in members) {
+  blocks <- lapply(members, function(m) {
     h <- c(field(m$name, 100), field("0000644", 8), field("0000000", 8), field("0000000", 8),
            field(sprintf("%011o", length(m$data)), 12), field("00000000000", 12),
-           charToRaw("        "), charToRaw("0"), raw(100), field("ustar", 6), charToRaw("00"),
+           charToRaw("        "), charToRaw(m$type %||% "0"), field(m$link %||% "", 100), field("ustar", 6), charToRaw("00"),
            raw(512 - 265))
     h[149:156] <- c(charToRaw(sprintf("%06o", sum(as.integer(h)))), as.raw(0), charToRaw(" "))
-    out <- c(out, h, m$data, raw((512 - length(m$data) %% 512) %% 512))
-  }
-  c(out, raw(1024))
+    c(h, m$data, raw((512 - length(m$data) %% 512) %% 512))
+  })
+  c(unlist(blocks), raw(1024))
 }
 
 test_that("a file whose name Windows does not allow is unpacked under another name and listed under its own (#752)", {
@@ -499,6 +498,101 @@ test_that("a file whose name Windows does not allow is unpacked under another na
   tgz <- file.path(d, "names.tar.gz")
   con <- gzfile(tgz, "wb"); writeBin(.test_tar_members(members), con); close(con)
   check_rows(suppressMessages(suppressWarnings(metacheck:::.expand_tar(tgz, row(tgz)))), "names.tar.gz")
+})
+
+# Write `members` as a .tar and a .tar.gz, and expand each with .expand_tar()
+.test_expand_tar <- function(members, d) {
+  bytes <- .test_tar_members(members)
+  tf <- file.path(d, "a.tar"); writeBin(bytes, tf)
+  tgz <- file.path(d, "b.tar.gz")
+  con <- gzfile(tgz, "wb"); writeBin(bytes, con); close(con)
+  lapply(c(tf, tgz), function(f) {
+    row <- data.frame(repo_url = "r", file_name = basename(f), file_path = basename(f),
+                      file_location = f, data_type = "archive")
+    suppressMessages(.expand_tar(f, row))
+  })
+}
+
+test_that("a tar with more names than fit in one command is unpacked (#996)", {
+  # 1,500 names of 97 characters: over the limit of Windows and of Linux
+  names <- sprintf("%s/participant_%05d.csv", strrep("f", 75), 1:1500)
+  members <- lapply(names, function(n) list(name = n, data = charToRaw("id,x\n1,2\n")))
+  expect_gt(sum(nchar(names) + 3), 131072)
+  for (rows in .test_expand_tar(members, withr::local_tempdir())) {
+    expect_equal(nrow(rows), 1500)
+    expect_true(all(file.size(rows$file_location) == 9))
+    expect_null(attr(rows, "unpack_failed"))
+  }
+})
+
+test_that("files of a tar with special names are unpacked, and no name is an option (#996)", {
+  d <- withr::local_tempdir()
+  withr::local_dir(d)
+  names <- c("a.csv", "\u00fcber.csv", "\u03b1.csv", "x[1].csv", "it's.csv", "-top.csv", "@at.csv",
+             "d e/f g.csv", "$HOME.csv", "100%.csv", "--checkpoint=1.csv",
+             "--checkpoint-action=exec=touch started.csv")
+  members <- lapply(enc2utf8(names), function(n) list(name = n, data = charToRaw(paste0("id\n", nchar(n), "\n"))))
+  for (rows in .test_expand_tar(members, d)) {
+    expect_setequal(sub("^[ab][.]tar([.]gz)?/", "", rows$file_path), names)
+    inside <- sub("^[ab][.]tar([.]gz)?/", "", rows$file_path)
+    expect_equal(vapply(rows$file_location, function(f) readLines(f)[2], "", USE.NAMES = FALSE),
+                 as.character(nchar(inside)))
+    expect_null(attr(rows, "unpack_failed"))
+  }
+  # a tar program that reads the last names as options runs "touch started.csv"
+  expect_false(file.exists("started.csv"))
+})
+
+test_that("a tar cannot give files outside its folder, and says why a file is missing (#996)", {
+  d <- withr::local_tempdir()
+  secret <- file.path(d, "secret.csv")
+  writeLines("key\nsecret", secret)
+  members <- list(
+    list(name = "a.csv", data = charToRaw("id\n1\n")),
+    list(name = "link.csv", type = "2", link = secret, data = raw(0)),
+    list(name = "\u03b1.csv", type = "2", link = secret, data = raw(0)),
+    list(name = "../out.csv", data = charToRaw("id\n1\n")),
+    list(name = "../[out].csv", data = charToRaw("id\n1\n")))
+  for (rows in .test_expand_tar(members, d)) {
+    expect_equal(rows$file_name, "a.csv")
+    failed <- attr(rows, "unpack_failed")
+    expect_equal(nrow(failed), 4)
+    expect_match(failed$reason[grepl("out", failed$file_name)], "leads outside the folder")
+    expect_match(failed$reason[!grepl("out", failed$file_name)], "it is a link")
+  }
+  expect_length(list.files(d, "out", recursive = TRUE), 0)
+})
+
+test_that(".tar_read_members() writes only whole regular files", {
+  d <- withr::local_tempdir()
+  long <- paste0(strrep("n", 120), ".csv")
+  record <- function(x) {   # a pax record begins with its own length
+    n <- nchar(x) + 2
+    while (nchar(paste0(n, " ", x, "\n")) != n) n <- n + 1
+    charToRaw(paste0(n, " ", x, "\n"))
+  }
+  bytes <- .test_tar_members(list(
+    list(name = "x", type = "x", data = record(paste0("path=", long))),
+    list(name = "short", data = charToRaw("long\n")),
+    list(name = "l.csv", type = "2", link = "short", data = raw(0)),
+    list(name = "big.bin", data = as.raw(rep(1:200, 50))),
+    list(name = "empty.csv", data = raw(0))))
+  tf <- file.path(d, "t.tar"); writeBin(bytes, tf)
+  want <- c(long, "l.csv", "big.bin", "empty.csv", "none.csv")
+  to <- file.path(d, "o", c("long.csv", want[-1]))
+  why <- .tar_read_members(tf, want, to)
+  expect_equal(is.na(why), c(TRUE, FALSE, TRUE, TRUE, FALSE))
+  expect_match(why[c(2, 5)], "a link or not in the archive")
+  expect_equal(file.exists(to), c(TRUE, FALSE, TRUE, TRUE, FALSE))
+  expect_equal(readLines(to[1]), "long")
+  expect_equal(readBin(to[3], "raw", 20000), as.raw(rep(1:200, 50)))
+
+  # cut off inside big.bin: no part of it is kept
+  cut <- file.path(d, "cut.tar"); writeBin(bytes[1:5000], cut)
+  to <- file.path(d, "c", c("long.csv", want[-1]))
+  why <- .tar_read_members(cut, want, to)
+  expect_equal(file.exists(to), c(TRUE, FALSE, FALSE, FALSE, FALSE))
+  expect_match(why[-1], "damaged or incomplete")
 })
 
 test_that("a zip member whose name starts with '/' is written inside the folder (#756)", {
