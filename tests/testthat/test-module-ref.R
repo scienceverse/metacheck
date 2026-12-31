@@ -1249,6 +1249,33 @@ test_that("ref_pubpeer counts a DOI cited three times once, and runs without url
   expect_equal(mo$summary_table$pubpeer_comments, 2)
 })
 
+test_that("ref_pubpeer reports the date of the last comment and the notices", {
+  p <- test_paper("x")
+  pp <- data.frame(
+    doi = c("10.1/a", "10.1/b", "10.1/c"), total_comments = c(2, 3, 1),
+    users = c("someone", "Statcheck, someone", "someone"), url = "https://pubpeer.com/x",
+    last_comment = c("2016-05-01", "2016-09-06", "2024-02-03"),
+    notices = c(NA, "Retracted", NA))
+  local_mocked_bindings(
+    ref_table = function(paper) data.frame(paper_id = paper$paper_id, bib_id = 1:3,
+                                           doi = pp$doi, text = c("A", "B", "C")),
+    pubpeer_comments = function(doi) pp)
+  mo <- module_run(p, "ref_pubpeer")
+  expect_equal(mo$traffic_light, "info")
+  # the last comment on b can be Statcheck's, which is left out
+  expect_equal(mo$table$last_comment, c("2016-05-01", NA, "2024-02-03"))
+  report <- paste(mo$report, collapse = "\n")
+  expect_match(report, "Last Comment", fixed = TRUE)
+  expect_match(report, "2024-02-03", fixed = TRUE)
+  expect_match(report, "Retracted", fixed = TRUE)
+  expect_no_match(report, "2016-09-06", fixed = TRUE)
+
+  # no column with notices when no paper has one
+  pp$notices <- NA_character_
+  report <- paste(module_run(p, "ref_pubpeer")$report, collapse = "\n")
+  expect_no_match(report, "Notices", fixed = TRUE)
+})
+
 test_that("ref_retraction compares DOIs without case (U157)", {
   # a lower-case citation of a RetractionWatch DOI with capitals was missed
   p <- test_paper("x")

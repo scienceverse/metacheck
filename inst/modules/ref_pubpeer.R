@@ -4,7 +4,7 @@
 #' This module checks references and warns for citations that have comments on pubpeer (excluding Statcheck comments).
 #'
 #' @details
-#' The PubPeer module uses the PubPeer API to check for each reference that has a DOI whether there are comments on the post-publication peer review platform. If comments are found, a link to the comments is provided. Comments by ‘Statcheck’ on PubPeer are ignored, see https://retractionwatch.com/2016/09/02/heres-why-more-than-50000-psychology-studies-are-about-to-have-pubpeer-entries/.
+#' The PubPeer module uses the PubPeer API to check for each reference that has a DOI whether there are comments on the post-publication peer review platform. If comments are found, the report gives their number, who commented, the date of the last comment, the notices PubPeer lists for the paper (such as a retraction or an expression of concern) and a link to the comments. Comments by ‘Statcheck’ on PubPeer are ignored, see https://retractionwatch.com/2016/09/02/heres-why-more-than-50000-psychology-studies-are-about-to-have-pubpeer-entries/.
 #'
 #' The module requires that the reference has a DOI: the DOI in the paper's reference list, or one looked up with `add_bib_match()` before the module runs (see `ref_table()`). References without a DOI are not checked.
 #'
@@ -58,6 +58,12 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
   by_statcheck <- vapply(strsplit(pp$users %||% rep(NA_character_, nrow(pp)), ","),
                          function(u) "statcheck" %in% tolower(trimws(u)), logical(1))
   pp$total_comments <- pp$total_comments - by_statcheck
+  # Statcheck posted its comments in 2016, so a last comment of that year on a
+  # paper it commented on can be Statcheck's: then the date is not given
+  for (col in c("last_comment", "notices")) {
+    if (!col %in% names(pp)) pp[[col]] <- rep(NA_character_, nrow(pp))
+  }
+  pp$last_comment[by_statcheck & grepl("^2016", pp$last_comment)] <- NA_character_
   pp$users <- vapply(strsplit(pp$users %||% rep(NA_character_, nrow(pp)), ","), function(u) {
     u <- trimws(u)
     paste(u[!is.na(u) & tolower(u) != "statcheck"], collapse = ", ")
@@ -106,13 +112,21 @@ ref_pubpeer <- function(paper, llm = llm_use()) {
     ## report_table ----
     # every commented reference, with a link where PubPeer gives one: rows
     # without a url were left out, and without a url column this stopped (U118)
-    cols <- c("text", "total_comments", "users", "url")
+    cols <- c("text", "total_comments", "users", "last_comment", "notices", "url")
     report_table <- table[, cols]
     report_table$text <- .ref_shown(table$text, table, paper)
     report_table$url <- ifelse(is.na(report_table$url), "",
                                link(report_table$url, "link"))
     # who commented, so a reader can tell a discussion from a single remark (#695)
-    names(report_table) <- c("Reference", "Comments", "Commenters", "PubPeer Link")
+    names(report_table) <- c("Reference", "Comments", "Commenters", "Last Comment",
+                             "Notices", "PubPeer Link")
+    report_table[["Last Comment"]][is.na(report_table[["Last Comment"]])] <- ""
+    # most papers have no notice: the column is shown only when one has
+    if (all(is.na(report_table$Notices))) {
+      report_table$Notices <- NULL
+    } else {
+      report_table$Notices[is.na(report_table$Notices)] <- ""
+    }
 
     ## report ----
     report <- c(report_text, scroll_table(report_table, maxrows = 10))
