@@ -3562,6 +3562,24 @@ test_that(".repro_run_folders runs a script from where its paths work (#568)", {
   out2 <- .repro_run_folders(c("Top/a.R", "m.R"), list(`a.R` = 'read.csv("d.csv")', `m.R` = "x"), p2,
                              data.frame(file_name = c("a.R", "m.R")))
   expect_equal(out2, c("Top", "."))
+  # no script names a path: each runs from its own folder (#839)
+  expect_equal(.repro_run_folders(c("Top/a.R", "x/y/b.R"), list(`a.R` = "x <- 1", `b.R` = "y <- 1"), p2,
+                                  data.frame(file_name = c("a.R", "b.R"))), c("Top", "x/y"))
+})
+
+test_that("repro_rewrite_paths gives the same with the names of the plan prepared (#839)", {
+  plan <- data.frame(file_name = c("d.csv", "d.csv", "Relative cover.csv", "t.csv"),
+                     target_path = c("ex1/d.csv", "ex2/d.csv", "ex1/Relative cover.csv", "ex1/t.csv"),
+                     current_path = c("./ex1/d.csv", "./ex2/d.csv", "ex1/Relative cover.csv", "ex1/t.csv"),
+                     original_target = c(NA, NA, NA, "ex1/t.xlsx"))
+  code <- c('read.csv("ex2/d.csv")', 'read.csv("relative_cover.csv")', 'read_excel("t.xlsx")', 'read.csv("no.csv")')
+  prepared <- repro_rewrite_paths(code, "ex1/a.R", plan, plan_names = .repro_plan_names(plan))
+  expect_equal(prepared, repro_rewrite_paths(code, "ex1/a.R", plan))
+  expect_equal(prepared$target[match(c("ex2/d.csv", "relative_cover.csv"), prepared$ref)],
+               c("ex2/d.csv", "ex1/Relative cover.csv"))
+  # a plan without the optional columns
+  expect_equal(.repro_plan_names(data.frame(file_name = "A/B c.CSV", target_path = "x"))[c("base", "current", "orig_ext")],
+               list(base = "b c.csv", current = NA_character_, orig_ext = NA_character_))
 })
 
 test_that(".repro_keep_working_refs counts from where the script runs (#568)", {

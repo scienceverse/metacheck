@@ -183,7 +183,38 @@
   }
   res <- if (length(out)) do.call(rbind, out) else empty
   attr(res, "sets") <- sets
+  attr(res, "lookup") <- .code_statement_lookup(res)
   res
+}
+
+# The names every statement of `st` (.code_score_statements()) can take a
+# column by, once for all data files: `word` and `row`, each different name
+# of each statement (its words, the names in the vectors it uses by name,
+# and its sequences) in lower case with the row of the statement; and
+# `open`, the rows with a range, a stem or a text to search for, which can
+# take more columns than they have names.
+.code_statement_lookup <- function(st) {
+  sets <- attr(st, "sets")
+  words <- lapply(seq_len(nrow(st)), function(i) {
+    w <- st$words[[i]]
+    unique(c(w, unlist(sets[intersect(w, names(sets))], use.names = FALSE),
+             unlist(lapply(st$sequences[[i]], `[[`, "names"), use.names = FALSE)))
+  })
+  list(word = tolower(as.character(unlist(words))),
+       row = rep(seq_along(words), lengths(words)),
+       open = which(lengths(st$ranges) + lengths(st$stems) + lengths(st$contains) > 0))
+}
+
+# The rows of `st` (.code_score_statements()) that can use two or more of
+# the columns `nm`; every other statement gives fewer than two by
+# .code_statement_columns(), which no set of columns is made of. Comparing
+# every statement with every data file took most of the 25 minutes that
+# codebook_check needed for 2,040 data files on the metacheck server.
+.code_statements_for <- function(st, nm) {
+  if (is.null(st) || !nrow(st)) return(integer(0))
+  look <- attr(st, "lookup") %||% .code_statement_lookup(st)
+  hits <- tabulate(look$row[look$word %in% tolower(nm)], nrow(st))
+  sort(union(which(hits >= 2), look$open))
 }
 
 # The statements of one code file (see .code_score_statements()): `rows`, a
@@ -557,7 +588,7 @@
       ev[[k]][[length(ev[[k]]) + 1L]] <<- e
     }
     st <- statements_of(pid)
-    for (i in seq_len(nrow(st))) {
+    for (i in .code_statements_for(st, nm)) {
       cols <- .code_statement_columns(st[i, ], nm, attr(st, "sets"), copy_of)
       add(cols, Filter(Negate(is.na), list(
         source = "script", file = basename(st$code_file[i]), line = st$line[i],

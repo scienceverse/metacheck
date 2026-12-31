@@ -1923,6 +1923,13 @@ test_that("files inside archives go where unpacking the archive in its folder pu
                "only inside `behaviour_data.zip`")
   expect_equal(.repro_archive_text(s2, "unzip('behaviour_data.zip'); f <- Sys.glob('behaviour_data/*.json')"), "")
   expect_equal(.repro_archive_text(s2, "x <- read.csv('other.csv')"), "")
+  # a name counts only between quotes or slashes, whatever its case, and also
+  # when it holds a quote itself (#839)
+  expect_equal(.repro_archive_text(s2, "x <- 'my behaviour_data'; behaviour_data <- 1"), "")
+  expect_match(.repro_archive_text(s2, "f <- 'C:\\\\study\\\\P01.json'"), "only inside")
+  s3 <- data.frame(file_name = "author's data.csv", file_path = "author's data.csv",
+                   file_path_deposit = "d.zip/author's data.csv")
+  expect_match(.repro_archive_text(s3, "read.csv(\"author's data.csv\")"), "only inside `d.zip`")
 })
 
 test_that("renv's own files in a renv/ folder are not assessed as the paper's scripts (#548)", {

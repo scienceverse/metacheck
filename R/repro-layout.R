@@ -344,8 +344,19 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   # (not tolower(), which is slow for the code of a large deposit: .tolower_long())
   txt <- .tolower_long(paste(unlist(code_text), collapse = "\n"))
   if (!nzchar(txt)) return("")
-  named <- function(x) any(grepl(paste0("(^|[\"'/\\\\])", .regex_escape(tolower(x)), "([\"'/\\\\]|$)"),
-                                 txt, perl = TRUE))
+  # A name counts where a quote or a slash stands on both sides of it. The code
+  # is cut at those marks once and the names are looked up among the pieces:
+  # searching all the code again for every name took 39 minutes for 44,182
+  # files and 1,583 scripts (medRxiv 2026.12.22.26371140v1, #839). Only a name
+  # that holds such a mark itself ("author's data.csv") is searched for.
+  pieces <- unique(strsplit(chartr("'/\\", "\"\"\"", txt), "\"", fixed = TRUE)[[1]])
+  named <- function(x) {
+    x <- unique(tolower(x[!is.na(x) & nzchar(x)]))
+    marked <- grepl("[\"'/\\\\]", x)
+    any(x[!marked] %in% pieces) ||
+      any(vapply(x[marked], function(m)
+        grepl(paste0("(^|[\"'/\\\\])", .regex_escape(m), "([\"'/\\\\]|$)"), txt, perl = TRUE), logical(1)))
+  }
   used <- character(0)
   for (a in unique(arch[ok])) {
     i <- which(ok & arch == a)
@@ -353,7 +364,7 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
     top <- dirname(a)
     rel <- if (top %in% c(".", "")) now[i] else substring(now[i], nchar(top) + 2L)
     first <- unique(sub("/.*$", "", rel[grepl("/", rel, fixed = TRUE)]))
-    if (any(vapply(c(basename(now[i]), first), named, logical(1)))) used <- c(used, a)
+    if (named(c(basename(now[i]), first))) used <- c(used, a)
   }
   if (!length(used)) return("")
   sprintf(paste(
@@ -384,10 +395,11 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
                       all(c("file_name", "target_path") %in% names(plan)) &&
                       all(c("file_name", "file_location") %in% names(structure_df)))
     .repro_plan_sources(plan, structure_df) else NULL
+  plan_names <- if (n > 0) .repro_plan_names(plan) else NULL
   rewrite_list <- lapply(seq_len(n), function(i)
     repro_rewrite_paths(code_text_list[[i]], files$file_name[i], plan, lang,
                         structure_df = structure_df, script_path = script_paths[i],
-                        plan_sources = plan_sources))
+                        plan_sources = plan_sources, plan_names = plan_names))
   names(rewrite_list) <- files$file_name
   order_tbl <- repro_run_order(io)
   script_places <- .repro_script_places(files)
@@ -898,11 +910,14 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
   folders <- .repro_folders_of(files)
   rproj <- dirname(files[grepl("\\.rproj$", files)])
   known <- c(files, folders)
-  for (i in seq_along(places)) {
+  # The paths each script names, counted from each folder it could run from.
+  # They are looked up in the listing in one go for all scripts, below: a lookup
+  # per script and folder read the whole listing each time (#839).
+  tried <- lapply(seq_along(places), function(i) {
     own <- dirname(tolower(gsub("\\\\", "/", places[i])))
     chain <- own
     while (!chain[length(chain)] %in% c(".", "")) chain <- c(chain, dirname(chain[length(chain)]))
-    if (length(chain) == 1) next
+    if (length(chain) == 1) return(NULL)
     # every quoted text counts: only what exists in the package adds to the score,
     # and a name also appears outside read calls: os.listdir("raw/scan1")
     code <- iconv(code_text_list[[i]], "", "UTF-8", sub = "")
@@ -910,13 +925,22 @@ repro_materialize_layout <- function(plan, structure_df, root, deadline = NULL) 
     quoted <- unlist(regmatches(code, gregexpr("[\"'][^\"'\n]+[\"']", code)))
     refs <- tolower(gsub("\\\\", "/", unique(gsub("^[\"']|[\"']$", "", quoted))))
     refs <- refs[!grepl("^([a-z]:/|/|~)|://|[%{}$*]", refs)]
-    score <- vapply(chain, function(dir) {
-      from <- vapply(refs, function(r) .repro_norm_rel(if (dir == ".") r else file.path(dir, r)),
-                     character(1), USE.NAMES = FALSE)
-      ok <- !is.na(from)
-      # a file written into a folder of the project counts by its folder
-      sum(from[ok] %in% known | (grepl("/", refs[ok], fixed = TRUE) & dirname(from[ok]) %in% folders))
-    }, numeric(1), USE.NAMES = FALSE)
+    from <- lapply(chain, function(dir)
+      vapply(refs, function(r) .repro_norm_rel(if (dir == ".") r else file.path(dir, r)),
+             character(1), USE.NAMES = FALSE))
+    list(chain = chain, from = unlist(from), dir = rep(seq_along(chain), each = length(refs)),
+         in_folder = rep(grepl("/", refs, fixed = TRUE), length(chain)))
+  })
+  from <- as.character(unlist(lapply(tried, `[[`, "from")))
+  in_folder <- as.logical(unlist(lapply(tried, `[[`, "in_folder")))
+  # a file written into a folder of the project counts by its folder
+  found <- !is.na(from) & (from %in% known | (in_folder & dirname(from) %in% folders))
+  last <- cumsum(vapply(tried, function(x) length(x$from), integer(1)))
+  for (i in seq_along(places)) {
+    if (is.null(tried[[i]])) next
+    chain <- tried[[i]]$chain
+    n_from <- length(tried[[i]]$from)
+    score <- tabulate(tried[[i]]$dir[found[last[i] - n_from + seq_len(n_from)]], nbins = length(chain))
     best <- chain[score == max(score)]
     pick <- if (any(best %in% rproj)) best[best %in% rproj][1] else best[1]
     # the original spelling of the folder, as case can matter on the system that runs it

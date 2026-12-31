@@ -401,3 +401,35 @@ test_that(".code_uses_name gives the answer of a search of the code's text", {
   expect_true(metacheck:::.code_uses_name("act1_1", NULL, text))
   expect_false(metacheck:::.code_uses_name("act1", NULL, text))
 })
+
+test_that(".scale_groups_by_rule computes the properties of copies of a table once", {
+  dir <- withr::local_tempdir()
+  set.seed(3)
+  f <- rnorm(40)
+  lik <- function() pmin(5, pmax(1, round(3 + f + rnorm(40, 0, .6))))
+  df <- data.frame(id = 1:40, b1 = lik(), b2 = lik(), b3 = lik())
+  utils::write.csv(df, file.path(dir, "x.csv"), row.names = FALSE)
+  m <- module_run(NULL, "data_check", local_path = dir, local_only = TRUE)
+  # the same table under three names, and one with other values in one column
+  files <- c("x.csv", "copy.csv", "again.csv", "other.csv")
+  previews <- stats::setNames(rep(m$previews["x.csv"], 4), files)
+  previews$other.csv$b3 <- rev(previews$other.csv$b3)
+  tab <- do.call(rbind, lapply(files, function(x) { d <- m$table; d$source_file <- x; d }))
+  w <- c("(Intercept)" = -2, number_any = 4)
+  real <- metacheck:::.scale_candidate_properties
+  asked <- character(0)
+  testthat::local_mocked_bindings(.scale_candidate_properties = function(cands, columns, ...) {
+    asked <<- c(asked, columns$source_file[1])
+    real(cands, columns, ...)
+  }, .package = "metacheck")
+  res <- metacheck:::.scale_groups_by_rule(NULL, NULL, previews, tab, weights = w)
+  expect_equal(asked, c("x.csv", "other.csv"))
+  expect_equal(res$source_file, files)
+  # each copy has the outcome it has on its own
+  for (x in files) {
+    one <- metacheck:::.scale_groups_by_rule(NULL, NULL, previews[x], tab, weights = w)
+    both <- res[res$source_file == x, ]
+    rownames(both) <- NULL
+    expect_equal(both, one, ignore_attr = "dropped")
+  }
+})
