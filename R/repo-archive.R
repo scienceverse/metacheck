@@ -330,7 +330,11 @@
       if (any(grepl("(^|/)\\.\\.(/|$)", names) | grepl("^(/|[A-Za-z]:)", names))) stop("unsafe name")
       names <- names[!grepl("/$", names)]
       .archive_check_room(source, dir, NA)
-      utils::untar(source, exdir = dir, tar = "internal")
+      # only regular files, never links: a link to a file elsewhere on the
+      # computer would put that file in the archive that is made. An archive
+      # with a link is stored whole.
+      missed <- .tar_read_members(source, names, file.path(dir, names))
+      if (!all(is.na(missed))) stop(missed[!is.na(missed)][1])
       # every member must be on disk: two names that differ only in case are
       # one file on Windows, and the second overwrote the first (#777)
       written <- list.files(dir, recursive = TRUE, all.files = TRUE, no.. = TRUE)
