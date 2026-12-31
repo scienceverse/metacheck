@@ -415,6 +415,13 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   # the seconds that were left when the code check started with too little time
   # to copy, install and run (see .repro_no_time_to_prepare(), below); NULL otherwise
   prep_skipped_left <- NULL
+  # ── DEBUG tracing (TEMPORARY — remove before release). Prints every step of
+  # the execute phase so a hang is attributable to the exact operation.
+  # Hoisted here (shared by both the R and Python execute blocks below,
+  # rather than defined twice) so a Python-only paper's execute block can
+  # call it too, even when has_r is FALSE and the R block's own copy never
+  # runs. ───────────────────────────────────────────────────────────────────
+  .dbg <- function(...) message("[repro] ", ...)
   # With a clock time as total_timeout (a server's job limit): when less than
   # .repro_min_prep_time() is left as the code check starts, nothing is copied,
   # installed or run, and every script is recorded as not started
@@ -684,9 +691,10 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   plan <- plan_of(structure_df)
   # Before a run, the files the code names that the repository lists but the
   # first download left out (an image, a sound file) are fetched, in one call for
-  # those files only (#568; see .repro_named_files())
+  # those files only (#568; see .repro_named_files()). Not when too little time
+  # is left to run anything: medRxiv 2026.12.22.26371140v1 spent 4 minutes on it
   if (isTRUE(execute) && !identical(download, "none") && !isFALSE(download) &&
-      !is.null(code_tbl) && nrow(code_tbl)) {
+      !is.null(code_tbl) && nrow(code_tbl) && !.repro_no_time_to_prepare()) {
     code_locs <- code_tbl$file_location[!is.na(code_tbl$file_location) & file.exists(code_tbl$file_location %||% "")]
     # code_read(), not readLines(): a file that is not text gives no lines, where
     # 10.1111/2041-210X.13967's 109 MB of R data named .r was read as text (#568)
@@ -1346,13 +1354,6 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
   has_r <- nrow(r_files) > 0
   has_py <- nrow(py_files) > 0
 
-  # ── DEBUG tracing (TEMPORARY — remove before release). Prints every step of
-  # the execute phase so a hang is attributable to the exact operation.
-  # Hoisted here (shared by both the R and Python execute blocks below,
-  # rather than defined twice) so a Python-only paper's execute block can
-  # call it too, even when has_r is FALSE and the R block's own copy never
-  # runs. ───────────────────────────────────────────────────────────────────
-  .dbg <- function(...) message("[repro] ", ...)
   if (!has_r && !has_py)
     return(empty(.repro_no_code_text(non_r_note, count_refused),
       tl = if (identical(empty_tl, "na") && NROW(count_refused)) "yellow" else empty_tl,
@@ -1866,7 +1867,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     stan_rows <- .repro_upgrade_stan_files(sandbox_root)
     # and Stan programs held in the R code as a quoted text (#568; see
     # .repro_upgrade_stan_in_r())
-    for (k in seq_along(code_text_list)) {
+    for (k in if (no_time) integer(0) else seq_along(code_text_list)) {
       up <- .repro_upgrade_stan_in_r(code_text_list[[k]])
       if (!length(up$changes)) next
       code_text_list[[k]] <- up$txt
@@ -1887,7 +1888,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
                                    script_paths = r_script_places,
                                    writes_in_place = TRUE,
                                    replace_env_calls = replace_env_calls,
-                                   run_dirs = r_run_dirs)
+                                   run_dirs = r_run_dirs, write = !no_time)
     rprofile_replaced <- if (replace_env_calls) .repro_neutralise_rprofile(sandbox_root) else 0L
     # here::here() needs a mark for the top of the project, which is often not
     # deposited: it stopped with "Could not find a root" (#568, item 20). The
@@ -2056,7 +2057,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     # the run folder before the first script runs, hashed (R/provenance.R);
     # before the scripts' time starts, so hashing does not take from it
     if (is.null(prov_before)) prov_before <- .repro_artifacts(sandbox_root, "before_run")
-    prov_scripts <- rbind(prov_scripts, .repro_prov_scripts(run_tbl, sandbox_root))
+    if (!no_time) prov_scripts <- rbind(prov_scripts, .repro_prov_scripts(run_tbl, sandbox_root))
     if (is.null(script_deadline)) script_deadline <- .repro_deadline(total_timeout)
     # the files there before the run, to see which a script wrote (see the end)
     r_names_before <- .repro_sandbox_names(sandbox_root)
@@ -3425,7 +3426,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
                                       sandbox_root, lang = "Python",
                                       script_paths = py_script_places,
                                       writes_in_place = TRUE,
-                                      run_dirs = py_run_dirs)
+                                      run_dirs = py_run_dirs, write = !py_no_time)
     .dbg("[repro/py]   wrote ", nrow(py_run_tbl), " script(s).")
     # where each script finds the repository's own modules
     py_sandbox_files <- gsub("\\\\", "/", list.files(sandbox_root, recursive = TRUE))
@@ -3433,7 +3434,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
     py_run_tbl$module_root <- sandbox_root
     py_import_names <- .repro_py_import_names(py_code_text_list)
     py_import_links <- .repro_py_import_links(py_import_names, py_files$file_path)
-    py_run_tbl$module_folders <- vapply(seq_len(nrow(py_run_tbl)), function(i) {
+    py_run_tbl$module_folders <- if (py_no_time) rep("", nrow(py_run_tbl)) else vapply(seq_len(nrow(py_run_tbl)), function(i) {
       place <- sub(paste0(gsub("\\\\", "/", normalizePath(sandbox_root, mustWork = FALSE)), "/"), "",
                    gsub("\\\\", "/", normalizePath(py_run_tbl$script_path[i], mustWork = FALSE)), fixed = TRUE)
       # the script's imports and those of the repository's files it imports (#568);
@@ -3524,7 +3525,7 @@ reproducibility_check <- function(paper, local_path = NULL, local_only = FALSE,
       # the run folder before the first script runs, unless R scripts ran
       # first (R/provenance.R); before the scripts' time starts
       if (is.null(prov_before)) prov_before <- .repro_artifacts(sandbox_root, "before_run")
-      prov_scripts <- rbind(prov_scripts, .repro_prov_scripts(py_run_tbl, sandbox_root))
+      if (!py_no_time) prov_scripts <- rbind(prov_scripts, .repro_prov_scripts(py_run_tbl, sandbox_root))
       if (is.null(script_deadline)) script_deadline <- .repro_deadline(total_timeout)
       .dbg("[repro/py] running ", length(py_run_order_names), " script(s) in order: ",
            paste(py_run_order_names, collapse = " -> "))

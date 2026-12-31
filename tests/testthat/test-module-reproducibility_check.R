@@ -1816,6 +1816,58 @@ test_that("total_timeout can be a clock time: the scripts must be done by then (
                "1 script was not started, or stopped early, because the time for all scripts together had run out.", fixed = TRUE)
 })
 
+test_that("with too little time left, nothing is downloaded, rewritten or written for the run", {
+  # medRxiv 2026.12.22.26371140v1: no script could start any more, but preparing
+  # 1,710 scripts and fetching files for them took the time of the report
+  skip_if_not_installed("callr")
+  paper <- test_paper()
+  d <- withr::local_tempdir()
+  writeLines(c("setwd('C:/me')", "x <- readBin('pic.png', 'raw', 10)"), file.path(d, "a.R"))
+  writeLines(c("import helper", "x = open('pic.png', 'rb').read()"), file.path(d, "b.py"))
+  writeLines("y = 1", file.path(d, "helper.py"))
+  fs <- c("a.R", "b.py", "helper.py")
+  code_tbl <- rbind(code_tbl_row(paper, "a.R", file.path(d, "a.R")),
+                    code_tbl_row(paper, "b.py", file.path(d, "b.py"), language = "Python"),
+                    code_tbl_row(paper, "helper.py", file.path(d, "helper.py"), language = "Python"))
+  structure_df <- data.frame(paper_id = paper_id(paper), file_name = c(fs, "pic.png"), file_path = c(fs, "pic.png"),
+                             file_location = c(file.path(d, fs), NA), file_url = paste0("https://example.org/", c(fs, "pic.png")),
+                             file_size = 10)
+  fake_code <- fake_module_output("code_check", code_tbl, paper)
+  fake_code$prev_outputs <- list(data_check = list(structure = structure_df))
+  fetched <- 0
+  written <- logical(0)
+  write_scripts <- repro_write_scripts
+  local_mocked_bindings(
+    .repro_fetch_files = function(structure_df, ...) { fetched <<- fetched + 1; structure_df },
+    repro_write_scripts = function(..., write = TRUE) { written <<- c(written, write); write_scripts(..., write = write) })
+  run <- function(left) suppressWarnings(
+    module_run(fake_code, "reproducibility_check", execute = TRUE, sandbox = "process",
+               install_missing = FALSE, timeout = 60, total_timeout = Sys.time() + left))
+  mo <- run(300)
+  expect_equal(fetched, 0)
+  expect_equal(written, c(FALSE, FALSE))
+  expect_equal(mo$run_results$outcome[match(fs, mo$run_results$file_name)],
+               c("skipped_time_limit", "skipped_time_limit", "run_by_import"))
+  expect_match(paste(mo$report, collapse = "\n"), "so none of that was done", fixed = TRUE)
+  # with time enough the file is asked for and the scripts are written
+  mo <- run(3600)
+  expect_gt(fetched, 0)
+  expect_true(all(written[-(1:2)]))
+  expect_false(any(mo$run_results$outcome == "skipped_time_limit"))
+})
+
+test_that("repro_write_scripts(write = FALSE) gives the same columns and writes nothing", {
+  root <- withr::local_tempdir()
+  code <- list(a.R = "setwd('C:/me')", b.R = "x <- 1")
+  no <- repro_write_scripts(code, list(), NULL, root, write = FALSE)
+  expect_length(list.files(root), 0)
+  yes <- repro_write_scripts(code, list(), NULL, root)
+  expect_equal(names(no), names(yes))
+  expect_equal(vapply(no, typeof, ""), vapply(yes, typeof, ""))
+  expect_equal(no$setwd_removed, c(0, 0))
+  expect_equal(nrow(repro_write_scripts(list(), list(), NULL, root, write = FALSE)), 0)
+})
+
 test_that("execute = TRUE: a script the second run changed but has no time for is skipped, not its first result (#581)", {
   # on GitHub, covr slows R down so much that the first script does not
   # finish within the 8 s this test allows

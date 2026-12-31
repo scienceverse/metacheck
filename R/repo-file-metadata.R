@@ -95,22 +95,24 @@
   if (!is.data.frame(cols) || !nrow(cols)) return(structure(list(), psychds = list()))
   vars <- .FAIR_repo_variable_measured(cols, labels, path_of)
   src <- ifelse(cols$source_file %in% names(path_of), path_of[cols$source_file], cols$source_file)
-  samples <- stats::setNames(cols$sample_values %||% rep(NA_character_, nrow(cols)),
-                             paste(src, cols$column_name, sep = "\r"))
+  samples <- cols$sample_values %||% rep(NA_character_, nrow(cols))
   sheets <- .repo_metadata_sheets(cols, path_of)
   # what data_check says of the table a column is in (see .table_relations()),
   # which .rocrate_variables() moves from the variables to their file
   table_fields <- c(table_kind = "metacheck:tableKind", unit_column = "metacheck:unitVariable",
                     rows_per_unit = "metacheck:rowsPerUnit", unit_evidence = "metacheck:unitEvidence")
   has_kind <- all(names(table_fields) %in% names(cols))
-  row_of <- stats::setNames(seq_len(nrow(cols)), paste(src, cols$column_name, sep = "\r"))
+  # the row of `cols` each variable comes from, looked up for all at once
+  files <- vapply(vars, function(v) as.character(v[["metacheck:sourceFile"]] %||% NA_character_), character(1))
+  names_ <- vapply(vars, function(v) as.character(v$name %||% ""), character(1))
+  row_of <- match(paste(files, names_, sep = "\r"), paste(src, cols$column_name, sep = "\r"))
   both <- lapply(seq_along(vars), function(i) {
     v <- vars[[i]]
     file <- v[["metacheck:sourceFile"]] %||% NA_character_
     # (by the table's own name: two sheets can have a column of one name)
-    sample <- samples[paste(file, v$name, sep = "\r")]
+    r <- row_of[i]
+    sample <- samples[r]
     table <- NULL
-    r <- row_of[paste(file, v$name, sep = "\r")]
     if (has_kind && !is.na(r)) {
       table <- lapply(names(table_fields), function(f) cols[[f]][r])
       names(table) <- table_fields

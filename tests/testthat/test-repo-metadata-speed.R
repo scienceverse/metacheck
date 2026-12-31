@@ -118,3 +118,17 @@ test_that(".stats_row() gives what data.frame() gives", {
   expect_equal(a, b)
   expect_identical(lapply(a, class), lapply(b, class))
 })
+
+test_that("each file gets its own variables, also with two files of one name and none", {
+  vars <- lapply(1:4, function(i) list(name = paste0("v", i), `metacheck:sourceFile` = c("a/d.csv", "b/d.csv", "a/d.csv", NA)[i]))
+  v <- .rocrate_variables(vars)
+  ids <- function(id) vapply(.rocrate_table_fields(id, v, integer(0))[["metacheck:variables"]] %||% list(), `[[`, "", "@id")
+  expect_equal(ids(v$file[1]), c("#variable-1", "#variable-3"))
+  expect_equal(ids(v$file[2]), "#variable-2")
+  expect_length(ids("other.csv"), 0)
+
+  cols <- data.frame(source_file = c("d.csv", "e.csv", "f.csv"), column_name = c("x", "x", "y"), sample_values = c("1 | 2", "3 | 4", "5"))
+  m <- .repo_metadata_variables(cols, NULL, c(e.csv = "sub/e.csv", d.csv = "d.csv"))
+  expect_equal(vapply(m, `[[`, "", "metacheck:sourceFile"), c("d.csv", "sub/e.csv", "f.csv"))
+  expect_equal(vapply(m, `[[`, "", "metacheck:sampleValues"), c("1 | 2", "3 | 4", "5"))
+})

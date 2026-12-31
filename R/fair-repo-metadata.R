@@ -57,7 +57,10 @@
   has <- function(x) length(x) == 1 && !is.na(x) && nzchar(as.character(x))
   # the file a column is in, as it is named in the copy (`new_path`: data_check
   # source_file -> path written), so every variable names its file the same way
-  src_of <- function(s) if (s %in% names(new_path)) unname(new_path[s]) else s
+  # (looked up for all columns at once: a deposit can have 40,000)
+  src <- cols$source_file
+  at <- match(src, names(new_path))
+  src[!is.na(at)] <- unname(new_path)[at[!is.na(at)]]
 
   # row i as a list of its values: the same values as cols[i, , drop = FALSE]
   # gives, without building a data frame for every variable (about 2 ms
@@ -73,7 +76,7 @@
         `metacheck:measurementLevel` = "empty",
         `metacheck:shape` = "empty",
         `metacheck:quality` = "empty",
-        `metacheck:sourceFile` = if (has(row$source_file)) src_of(row$source_file))))
+        `metacheck:sourceFile` = if (has(row$source_file)) src[i])))
     }
 
     rep_ <- field(row, "representation")
@@ -199,7 +202,7 @@
       pv[["valuePattern"]] <- paste(names(freq), collapse = "|")
 
     if (has(rep_)) pv[["metacheck:representation"]] <- rep_
-    if (has(row$source_file)) pv[["metacheck:sourceFile"]] <- src_of(row$source_file)
+    if (has(row$source_file)) pv[["metacheck:sourceFile"]] <- src[i]
     Filter(Negate(is.null), pv)
   })
 }
