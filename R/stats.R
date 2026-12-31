@@ -215,6 +215,50 @@ stats <- function(text, ...) {
   stats::setNames(as.logical(out), names(out))
 }
 
+# The corrections for multiple comparisons that each paper names outside its
+# reference list, in one string per paper ("Bonferroni, Tukey"); "" for a
+# correction without a name ("corrected for multiple comparisons") and NA for a
+# paper that names none. statcheck computes the uncorrected p, so stat_check
+# tells the reader when a flagged p can be a corrected one (#992). A name counts
+# only in a sentence about a test, comparison or correction ("Tukey boxplots" and
+# "Holm et al." do not). A sentence that says that nothing was corrected, or
+# that the alpha level was, does not count: the p is then an uncorrected one.
+.paper_names_correction <- function(paper) {
+  tx <- .non_ref_text_rows(paper)
+  if (!is.data.frame(tx) || !nrow(tx) || !"text" %in% names(tx)) {
+    return(stats::setNames(character(0), character(0)))
+  }
+  has <- function(rx, x = tx$text) grepl(rx, x, ignore.case = TRUE, perl = TRUE)
+  methods <- c(
+    "Bonferroni" = "\\bbonferroni",
+    "Holm" = "\\bholm\\b(?!\\s+et\\b)",
+    "Hochberg" = "(?<!benjamini)(?<!benjamini[^a-z])(?<!benjamini and )(?<!benjamini & )\\bhochberg",
+    "false discovery rate" = "\\bfdr\\b|false[- ]discovery|benjamini",
+    "Tukey" = "\\btukey|\\bHSD\\b",
+    "Games-Howell" = "\\bgames[^a-z]{0,3}howell",
+    "Dunnett" = "\\bdunnett",
+    "Scheff\u00e9" = "\\bscheff[e\u00e9]",
+    "\u0160id\u00e1k" = "(?<![a-z])[s\u0161]id[a\u00e1]k"
+  )
+  about <- has("correct|adjust|post[- ]?hoc|compar|pairwise|contrast|\\btests?\\b|\\bHSD\\b|\\bp[- ]?values?\\b|\\bp\\s*[=<>]")
+  unnamed <- has(paste0(
+    "\\b(?:correct|adjust)\\w*\\s+(?:\\w+\\s+){0,3}for\\s+(?:the\\s+)?(?:multiple|multiplicity|family-?wise)|",
+    "\\bmultiple[- ](?:comparisons?|testing|tests?)[- ](?:correct|adjust)"))
+  not_p <- has(paste0(
+    "\\b(?:not|never)\\s+(?:\\w+[- ]){0,2}(?:correct|adjust)(?:ed|ing)?\\b|",
+    "\\b(?:no|without)\\s+(?:\\w+[- ]){0,3}(?:correct|adjust)|",
+    "\\b(?:correct|adjust)\\w*\\s+(?:the\\s+|our\\s+)?(?:alpha|\u03b1|significance\\s+(?:level|threshold|criterion)|threshold|critical)|",
+    "\\b(?:alpha|\u03b1|significance\\s+(?:level|threshold|criterion))(?:\\s+\\w+){0,3}\\s+(?:correct|adjust)"))
+  named <- vapply(methods, has, logical(nrow(tx)))
+  named <- matrix(named, nrow = nrow(tx)) & about & !not_p
+  unnamed <- unnamed & !not_p
+  rows <- split(seq_len(nrow(tx)), tx$paper_id)
+  vapply(rows, function(i) {
+    found <- names(methods)[colSums(named[i, , drop = FALSE]) > 0]
+    if (length(found)) paste(found, collapse = ", ") else if (any(unnamed[i])) "" else NA_character_
+  }, character(1))
+}
+
 # For statcheck's rows (t-tests, and F-tests with one degree of freedom in the
 # numerator, which are a t squared): whether the reported p fits a one-sided test
 # in either direction, within the rounding of the reported statistic and p:

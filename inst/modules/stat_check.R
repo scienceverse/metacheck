@@ -8,7 +8,7 @@
 #'
 #' Statcheck was developed by Michèle Nuijten and Sascha Epskamp.
 #'
-#' Statcheck considers p = 0.000 an error, as you should report p < 0.001. Furthermore, p < 0.03 is an error if the p-value was 0.031, and one should simply report exact p-values (p = 0.031). When the sentence of a test says it is one-sided ("one-tailed", "one-sided" or "directional"), a p-value that fits a one-sided test counts as consistent (statcheck's `OneTailedTxt` setting; #695). When the paper says anywhere that its tests are one-sided, a p-value that fits a one-sided test in either direction counts as consistent too: half the two-sided p, or 1 minus that half for an effect against the predicted direction. Equivalence tests (TOST) are left out, as their p-values do not test the difference. A statistic written with "<" or ">" is read as a bound, and in a sentence about equal variances an F-test's two-sided p (twice the one-tailed p) counts as consistent. For more information, see [StatCheck](https://statcheck.io/).
+#' Statcheck considers p = 0.000 an error, as you should report p < 0.001. Furthermore, p < 0.03 is an error if the p-value was 0.031, and one should simply report exact p-values (p = 0.031). When the sentence of a test says it is one-sided ("one-tailed", "one-sided" or "directional"), a p-value that fits a one-sided test counts as consistent (statcheck's `OneTailedTxt` setting; #695). When the paper says anywhere that its tests are one-sided, a p-value that fits a one-sided test in either direction counts as consistent too: half the two-sided p, or 1 minus that half for an effect against the predicted direction. Equivalence tests (TOST) are left out, as their p-values do not test the difference. A p-value that was corrected for multiple comparisons is flagged, because Statcheck computes the uncorrected p-value; when the paper names such a correction and a flagged p-value is higher than the recomputed one, the report says so. A statistic written with "<" or ">" is read as a bound, and in a sentence about equal variances an F-test's two-sided p (twice the one-tailed p) counts as consistent. For more information, see [StatCheck](https://statcheck.io/).
 #'
 #' This module checks the statistical results in the running text of the manuscript and in the rows of its tables. A table row is read as one line of text, in which a value below a heading that names a statistic is written as in a sentence ("t = 5.25, p < .001"); see `text_search()`. A test in a table whose degrees of freedom stand in another column or row than its value is not checked. The validation below was done before tables were read.
 #'
@@ -125,6 +125,24 @@ stat_check <- function(paper, llm = llm_use()) {
       n_errors, ifelse(n_errors == 1, "", "s")
     )
 
+    # a p corrected for multiple comparisons is flagged although it can be right:
+    # say so when a paper with a flagged p above statcheck's names a correction
+    # (#992; see .paper_names_correction()). The flag stays.
+    too_high <- table$error %in% TRUE & table$reported_p > table$computed_p
+    corrections <- .paper_names_correction(paper)
+    corrections <- corrections[names(corrections) %in% table$paper_id[which(too_high)]]
+    corrections <- corrections[!is.na(corrections)]
+    correction_text <- NULL
+    if (length(corrections)) {
+      methods <- unique(unlist(strsplit(corrections, ", ", fixed = TRUE)))
+      correction_text <- paste0(
+        if (length(unique(table$paper_id)) > 1) "At least one paper" else "This paper",
+        " mentions a correction for multiple comparisons",
+        if (length(methods)) paste0(" (", paste(methods, collapse = ", "), ")"),
+        ". StatCheck recomputes p-values without such a correction, so a corrected p-value is listed here even when it is right. This can explain only reported p-values that are higher than the recomputed ones."
+      )
+    }
+
     # report_table ----
     # Only show these columns in the HTML view (if they exist)
     wanted <- c("raw", "computed_p", "section", "text")
@@ -149,6 +167,7 @@ stat_check <- function(paper, llm = llm_use()) {
 
     report <- c(
       report_text,
+      correction_text,
       scroll_table(report_table, colwidths = c("10em", NA, NA, NA), maxchars = 1000),
       collapse_section(guidance)
     )
