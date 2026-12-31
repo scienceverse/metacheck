@@ -115,6 +115,93 @@
   x
 }
 
+# The name a tar header `h` gives a file, or the long name stored before it (in
+# a pax header or GNU tar's long-name entry).
+.tar_member_name <- function(h, pax = list(), long_name = NULL) {
+  if (!is.null(pax$path)) return(pax$path)
+  if (!is.null(long_name)) return(long_name)
+  nm <- .tar_str(h[1:100])
+  # POSIX ustar ("ustar\0" + "00") keeps the start of a long path in the
+  # prefix field; GNU tar ("ustar  ") uses those bytes for other things.
+  if (identical(h[258:263], c(charToRaw("ustar"), as.raw(0)))) {
+    prefix <- .tar_str(h[346:500])
+    if (nzchar(prefix)) nm <- paste0(prefix, "/", nm)
+  }
+  nm
+}
+
+# Unpack the files stored in a tar archive (plain, or compressed with gzip,
+# bzip2 or xz) under the names `members`, each to its path in `targets`,
+# without a tar program. Only regular files are written, never links:
+# utils::untar(tar = "internal") makes every link of the archive, also when it
+# is given the names of other files. Returns why each file was not written, NA
+# for a file that was.
+.tar_read_members <- function(path, members, targets) {
+  reason <- rep("it is a link or not in the archive", length(members))
+  con <- tryCatch(gzfile(path, "rb"), error = function(e) NULL, warning = function(w) NULL)
+  if (is.null(con)) return(rep("the archive could not be read", length(members)))
+  on.exit(close(con), add = TRUE)
+  # compared byte by byte: a tar records no character set for its names
+  as_bytes <- function(x) { Encoding(x) <- "bytes"; x }
+  members <- as_bytes(members)
+  # Read `n` bytes in pieces, and give each to `use`; FALSE at the end of the file
+  pieces <- function(n, use = function(b) NULL) {
+    while (n > 0) {
+      b <- readBin(con, "raw", min(n, 1048576))
+      if (!length(b)) return(FALSE)
+      use(b)
+      n <- n - length(b)
+    }
+    TRUE
+  }
+  pad <- function(n) (512 - n %% 512) %% 512
+  write_member <- function(k, len) {
+    dir.create(dirname(targets[k]), recursive = TRUE, showWarnings = FALSE)
+    out <- tryCatch(suppressWarnings(file(targets[k], "wb")), error = function(e) NULL)
+    if (is.null(out)) {
+      reason[k] <<- "the file could not be written to disk"
+      return(pieces(len))
+    }
+    whole <- tryCatch(pieces(len, function(b) writeBin(b, out)), finally = close(out))
+    reason[k] <<- if (whole) NA_character_ else "the archive is damaged or incomplete"
+    if (!whole) unlink(targets[k])
+    whole
+  }
+
+  walk <- function() {
+    pax <- list(); long_name <- NULL
+    repeat {
+      h <- readBin(con, "raw", 512L)
+      if (length(h) == 512L && all(h == as.raw(0))) return(TRUE)   # end of the archive
+      if (length(h) < 512L) return(length(h) == 0)
+      if (!.tar_checksum_ok(h)) return(FALSE)
+      type <- if (h[[157]] == as.raw(0)) "0" else rawToChar(h[157])
+      len <- .tar_num(h[125:136])
+      if (type %in% c("x", "L")) {
+        content <- raw(0)
+        if (!pieces(len, function(b) content <<- c(content, b))) return(FALSE)
+        if (type == "x") pax <- .tar_pax(content) else long_name <- .tar_str(content)
+      } else {
+        k <- NA_integer_
+        if (type %in% c("0", "7")) {
+          k <- match(as_bytes(.tar_member_name(h, pax, long_name)), members)
+          sz <- suppressWarnings(as.numeric(pax$size %||% NA))
+          if (!is.na(sz)) len <- sz
+        }
+        if (!(if (is.na(k)) pieces(len) else write_member(k, len))) return(FALSE)
+        if (type != "g") { pax <- list(); long_name <- NULL }
+      }
+      if (!pieces(pad(len))) return(FALSE)
+    }
+  }
+  complete <- tryCatch(suppressWarnings(walk()), error = function(e) FALSE)
+  if (!complete) {
+    lost <- which(!is.na(reason) & !file.exists(targets))
+    reason[lost] <- "the archive is damaged or incomplete"
+  }
+  reason
+}
+
 # List the regular files of a .tar on disk from its headers, with the columns
 # `name` (the path inside the archive, without a leading "./"), `size` (bytes)
 # and `member` (the name exactly as stored, which utils::untar(files = ) needs).
@@ -145,15 +232,7 @@
     } else if (type == "L") {
       long_name <- .tar_str(content())
     } else if (type %in% c("0", "7")) {
-      nm <- .tar_str(h[1:100])
-      # POSIX ustar ("ustar\0" + "00") keeps the start of a long path in the
-      # prefix field; GNU tar ("ustar  ") uses those bytes for other things.
-      if (identical(h[258:263], c(charToRaw("ustar"), as.raw(0)))) {
-        prefix <- .tar_str(h[346:500])
-        if (nzchar(prefix)) nm <- paste0(prefix, "/", nm)
-      }
-      if (!is.null(long_name)) nm <- long_name
-      if (!is.null(pax$path)) nm <- pax$path
+      nm <- .tar_member_name(h, pax, long_name)
       sz <- suppressWarnings(as.numeric(pax$size %||% NA))
       name <- c(name, nm)
       size <- c(size, if (is.na(sz)) len else sz)
@@ -278,26 +357,17 @@
 
   targets <- vapply(want$name, .zip_member_target, character(1), dest = dest,
                     USE.NAMES = FALSE)
-  exdir <- tempfile("tarwhole")
-  on.exit(unlink(exdir, recursive = TRUE), add = TRUE)
   safe <- !is.na(targets)
-  if (any(safe))
-    tryCatch(suppressWarnings(utils::untar(src, files = want$member[safe],
-                                           exdir = exdir, tar = "internal")),
-             error = function(e) NULL)
+  # a name stored twice is read once
+  reason <- rep(NA_character_, nrow(want))
+  once <- safe & !duplicated(want$member)
+  if (any(once)) reason[once] <- .tar_read_members(src, want$member[once], targets[once])
+  reason <- reason[match(want$member, want$member)]
 
-  path <- rep(NA_character_, nrow(want))
-  error <- ifelse(safe, "could not extract the member from the archive",
-                  "entry path escapes the archive (path traversal)")
-  for (i in which(safe)) {
-    from <- file.path(exdir, want$member[i])
-    if (!file.exists(from) || file.size(from) != want$size[i]) next
-    dir.create(dirname(targets[i]), showWarnings = FALSE, recursive = TRUE)
-    if (isTRUE(file.copy(from, targets[i], overwrite = TRUE))) {
-      path[i] <- targets[i]
-      error[i] <- NA_character_
-    }
-  }
+  whole <- safe & is.na(reason) & file.exists(targets) & !is.na(file.size(targets)) & file.size(targets) == want$size
+  path <- ifelse(whole, targets, NA_character_)
+  error <- ifelse(whole, NA_character_, ifelse(safe, "could not extract the member from the archive",
+                                              "entry path escapes the archive (path traversal)"))
   data.frame(name = want$member, path = path, size = want$size, ok = !is.na(path),
              error = error, stringsAsFactors = FALSE)
 }

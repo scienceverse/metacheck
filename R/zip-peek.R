@@ -2162,14 +2162,20 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   # A tar records no character set for its names: a name that is not valid
   # UTF-8 is read as Latin-1, as other text files are (.utf8_lines()); text
   # functions stopped on it, as on a zip's old DOS names (see .unzip_list()).
-  # GNU tar lists such a name with escapes (.tar_unescape()) and unpacks it
-  # under its stored bytes; it is unpacked by the listed name and then given
-  # the new one.
-  listed <- entries
-  stored <- .tar_unescape(listed)
-  entries <- .utf8_lines(stored)
+  # GNU tar lists such a name with escapes (.tar_unescape()).
+  stored <- .tar_unescape(entries)
   plain <- grepl("[.]tar$", tar_path, ignore.case = TRUE)
   listing <- if (plain) .tar_list_file(tar_path) else NULL
+  # Windows' tar program changes letters outside its own character set in the
+  # names it lists ("++ber.csv" for a name with a u-umlaut), so that no file has the
+  # listed name (#996): R lists the archive instead
+  if (.Platform$OS.type == "windows" && (is.null(listing) || !all(listing$member %in% stored))) {
+    by_r <- tryCatch(suppressWarnings(utils::untar(tar_path, list = TRUE, tar = "internal")),
+                     error = function(e) NULL)
+    by_r <- by_r[!grepl("/$", by_r, useBytes = TRUE)]
+    if (length(by_r) == length(stored)) stored <- by_r
+  }
+  entries <- .utf8_lines(stored)
   size <- if (!is.null(listing)) listing$size[match(stored, listing$member)] else
     rep(NA_real_, length(entries))
   # where each file is written: under another name when its own is not
@@ -2194,35 +2200,14 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
   new_files <- missing
   failed <- character(0)
   if (length(missing) > 0) {
-    part <- paste0(dest, ".part")
-    k_of <- match(missing, entries)
-    tryCatch(utils::untar(tar_path, files = listed[k_of], exdir = part),
-             error = function(e) NULL, warning = function(w) NULL)
-    # a converted name: the file unpacked under the stored bytes is renamed
-    # (where such a member cannot be unpacked at all, it is left out)
-    from <- stored[k_of]
-    changed <- !mapply(function(a, b) identical(charToRaw(a), charToRaw(b)), from, missing)
-    for (k in which(changed)) tryCatch({
-      src <- file.path(part, from[k])
-      if (file.exists(src)) {
-        to <- file.path(part, on_disk(missing[k]))
-        dir.create(dirname(to), recursive = TRUE, showWarnings = FALSE)
-        file.rename(src, to)
-      }
-    }, error = function(e) NULL)
-    # a name that not every system allows: the tar program wrote the file
-    # under a name of its own choice or not at all, and the file was then not
-    # found, without a word (#752); it is taken out on its own, to the name
-    # it is given on disk
-    for (k in which(on_disk(missing) != missing)) {
-      to <- file.path(part, on_disk(missing[k]))
-      if (!file.exists(to)) .tar_extract_one(tar_path, listed[k_of[k]], to)
-    }
-    .move_extracted(part, dest, on_disk(missing))
+    got <- .tar_unpack(tar_path, stored[match(missing, entries)], dest, on_disk(missing), entries = missing)
     # a file that was still not written is named, as for a zip
-    failed <- missing[!file.exists(file.path(dest, on_disk(missing)))]
+    not_there <- !file.exists(file.path(dest, on_disk(missing)))
+    failed <- missing[not_there]
+    failed_reason <- got[not_there]
+    failed_reason[is.na(failed_reason)] <- "the file could not be written to disk"
     if (length(failed)) message(.unzip_failed_note(
-      data.frame(name = failed, path = NA_character_, reason = .tar_failed_reason),
+      data.frame(name = failed, path = NA_character_, reason = failed_reason),
       basename(tar_path)))
   }
   # sizes only known once unpacked (compressed tar)
@@ -2254,29 +2239,73 @@ zip_peek <- function(url, tail_bytes = 131072, cache = FALSE,
                         attr_name = "over_budget")
   if (length(failed))
     attr(out, "unpack_failed") <- data.frame(archive = label, file_name = failed,
-                                             reason = .tar_failed_reason)
+                                             reason = failed_reason)
   out
 }
 
-.tar_failed_reason <- "the tar program did not write it"
+# Unpack files of a tar archive (also a compressed one) below `dest`: the
+# files stored under the names `stored`, each to its path `disk` (see
+# .archive_disk_path()). `entries` holds the names as readable text. Returns
+# why each file was not unpacked, NA for a file that was.
+#
+# The tar program unpacks the files with an ordinary name, which it reads from
+# a file (option -T). utils::untar() puts all names in one command, and none
+# of the files was unpacked when that was longer than the system allows:
+# 32,767 characters on Windows, 131,072 bytes on Linux (#996). Only names of
+# plain characters are given to the program: it takes a name that begins with
+# "-" as an option, some of which start another program, and Windows' tar
+# program reads "[1]" as a pattern and cannot find names with other letters
+# than those of its own character set. .tar_read_members() unpacks all other
+# files, and those the program did not write.
+.tar_unpack <- function(tar_path, stored, dest, disk, entries = stored) {
+  reason <- rep(NA_character_, length(stored))
+  unsafe <- .zip_unsafe_path(sub("^/+", "", entries))
+  reason[unsafe] <- "its path leads outside the folder"
+  part <- paste0(dest, ".part")
 
-# Write one file of a tar archive (also a compressed one) to `target`, with
-# the tar program that utils::untar() uses, which sends the file's contents to
-# R instead of writing it under its own name: for a file whose name the
-# system does not allow (#752). `member` is the name as the archive lists it.
-# Returns whether the file was written; FALSE when no tar program is found
-# (R's own untar() cannot write under another name).
-.tar_extract_one <- function(tar_path, member, target) {
+  by_program <- !unsafe & stored == disk &
+    grepl("^[A-Za-z0-9_.][A-Za-z0-9_./ ,;=+()&'%$#@!~{}-]*$", stored, perl = TRUE, useBytes = TRUE)
+  if (any(by_program) && nzchar(.tar_program())) {
+    names_file <- tempfile("tar_names")
+    on.exit(unlink(names_file), add = TRUE)
+    con <- file(names_file, "wb")
+    writeLines(stored[by_program], con, useBytes = TRUE)
+    close(con)
+    tryCatch(suppressWarnings(utils::untar(tar_path, exdir = part,
+                                           extras = paste("-T", shQuote(names_file)))),
+             error = function(e) NULL)
+    # a link to a file outside the archive is not followed
+    outside <- by_program
+    outside[by_program] <- .leads_outside(file.path(part, disk[by_program]), part)
+    # (unlink() cannot delete a link on Windows)
+    suppressWarnings(file.remove(file.path(part, disk[outside])))
+    reason[outside] <- "it is a link to a file outside the archive"
+    .move_extracted(part, dest, disk[by_program & !outside])
+  }
+
+  left <- is.na(reason) & !file.exists(file.path(dest, disk))
+  if (any(left)) {
+    # in an empty folder, so that no link made by the tar program is followed
+    unlink(part, recursive = TRUE)
+    reason[left] <- .tar_read_members(tar_path, stored[left], file.path(part, disk[left]))
+    .move_extracted(part, dest, disk[left])
+  }
+  reason
+}
+
+# The tar program that utils::untar() uses, "" when there is none (untar()
+# then unpacks with R's own code, which ignores the option -T).
+.tar_program <- function() {
   tar <- Sys.getenv("TAR")
   if (!nzchar(tar)) tar <- Sys.which(if (.Platform$OS.type == "windows") "tar.exe" else "tar")
-  if (!nzchar(tar) || identical(unname(tar), "internal")) return(FALSE)
-  dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
-  status <- tryCatch(suppressWarnings(
-    system2(tar, c("-xOf", shQuote(tar_path), shQuote(member)), stdout = target, stderr = FALSE)),
-    error = function(e) 1L)
-  ok <- identical(as.integer(status), 0L) && file.exists(target)
-  if (!ok) unlink(target)
-  ok
+  if (identical(unname(tar), "internal")) "" else unname(tar)
+}
+
+# Whether each existing file of `path` is, through a link, outside `folder`.
+.leads_outside <- function(path, folder) {
+  there <- file.exists(path)
+  root <- paste0(sub("/+$", "", normalizePath(folder, "/", mustWork = FALSE)), "/")
+  there & !startsWith(normalizePath(path, "/", mustWork = FALSE), root)
 }
 
 # Expand a downloaded single-file compression (.gz / .bz2 / .xz that is NOT a
