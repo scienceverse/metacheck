@@ -1064,7 +1064,7 @@
 "Obs",
 "Observed Power",
 "Other",
-"P(>|z|)",
+"P(>|z|)","p"
 "P(M)",
 "P(M|data)",
 "P(incl)",

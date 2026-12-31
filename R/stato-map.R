@@ -834,7 +834,11 @@
   # "p-unc" those of pingouin. "Sig." is the p-value of SPSS in all its
   # labels ("Exact Sig. (2-sided)", "Asymp. Sig. (2-tailed)", "Sig. F
   # Change"), of which only some are keys.
-  paste0("^p$|^pval$|p-value|p value|p[._]value$|^pvalue$|pr\\(>",
+  # A heading read from a formula has spaces around its sign ("Pr( > |t|)"),
+  # and some papers shorten it to "p(>|t|)"; "P(>0)" is a posterior
+  # probability and is left out.
+  paste0("^p$|^pval$|p-value|p value|p[._]value$|^pvalue$|pr ?\\( ?>",
+         "|^p ?\\( ?> ?(\\||[tzf] ?\\)|chi|\u03c7)",
          "|^p(rob)? ?> ?(\\|?[tz]\\|?|f|chi2?)($|[^a-z])",
          "|^p[. _-]?adj$|^p-val$|^p-unc$|(^|[^a-z])sig\\."), "p", "without bracket",
   # A standalone reported "df = X" (extract-tests.R's own .TEST_SATELLITES

@@ -342,7 +342,16 @@
   # so they are found by their local name
   math <- if (xml2::xml_name(node) == "math") node else
     .xml_first(node, ".//*[local-name()='math']")
-  if (!inherits(math, "xml_missing")) return(.mathml_text(math))
+  if (!inherits(math, "xml_missing")) {
+    # Elsevier's articles of about 2002 to 2004 have a math element of their
+    # own that holds running text ("F(2,84)=9.40"), not MathML
+    text <- xml2::xml_text(.xml_all(math, "./text()"))
+    mathml <- .xml_first(math, ".//*[local-name()='mi' or local-name()='mn' or local-name()='mo' or local-name()='mtext']")
+    if (any(nzchar(trimws(text))) || inherits(mathml, "xml_missing")) {
+      return(.tei_markup_text(.jats_inline(math, list())))
+    }
+    return(.mathml_text(math))
+  }
   tex <- .xml_first(node, ".//*[local-name()='tex-math']")
   if (!inherits(tex, "xml_missing")) return(.tei_squish(xml2::xml_text(tex)))
   # a formula printed as an image: its number ("1") is not its text
@@ -414,7 +423,10 @@
             !grepl("<ref", s, fixed = TRUE)) paste0("^", s) else s
       },
       "inline-formula" = ,
-      "disp-formula" = .tei_esc(.jats_math_text(ch)),
+      "disp-formula" = ,
+      # MathML straight in the text, as Elsevier writes it: its parts stand on
+      # lines of their own, so its bare text is "p < . 001"
+      math = .tei_esc(.jats_math_text(ch)),
       "break" = " ",
       "list-item" = ,
       title = ,
