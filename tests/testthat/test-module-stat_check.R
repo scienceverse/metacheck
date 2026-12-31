@@ -46,3 +46,52 @@ test_that("stat_check reads the rounding of a p with an exponent at its power of
   paper <- test_paper(c("All tests were one-sided.", "There was an effect, t(40) = 2.50, p = 2.0e-13."))
   expect_equal(module_run(paper, "stat_check")$traffic_light, "red")
 })
+
+test_that("stat_check says that a flagged p can be corrected for multiple comparisons (#992)", {
+  says <- function(txt) {
+    mo <- module_run(test_paper(txt), "stat_check")
+    # the flag stays, whether or not the sentence is shown
+    expect_equal(mo$traffic_light, "red")
+    hit <- grep("mentions? a correction for multiple comparisons", mo$report, value = TRUE)
+    if (length(hit)) hit else ""
+  }
+  too_high <- "The first two groups did not differ, t(77.6) = 2.11, p = .292."
+  too_low <- "The first two groups differed, t(77.6) = 2.11, p = .012."
+
+  one <- says(c("We used Games-Howell post-hoc tests.", too_high))
+  expect_match(one, "This paper mentions a correction for multiple comparisons (Games-Howell).", fixed = TRUE)
+  expect_match(one, "higher than the recomputed ones", fixed = TRUE)
+  two <- says(c("Tests were Bonferroni corrected.", "Post-hoc tests used Tukey's HSD.", too_high))
+  expect_match(two, "(Bonferroni, Tukey)", fixed = TRUE)
+  # a correction without a name
+  none <- says(c("All p-values were corrected for multiple comparisons.", too_high))
+  expect_match(none, "multiple comparisons. StatCheck", fixed = TRUE)
+
+  # a p that is too low cannot be a corrected one, and no correction is named
+  expect_equal(says(c("We used Games-Howell post-hoc tests.", too_low)), "")
+  expect_equal(says(too_high), "")
+})
+
+test_that(".paper_names_correction reads the corrections of the paper itself (#992)", {
+  named <- function(txt) unname(.paper_names_correction(test_paper(txt)))
+  expect_equal(named("We used Holm-Bonferroni corrected p-values."), "Bonferroni, Holm")
+  expect_equal(named("P-values were adjusted with the Benjamini-Hochberg method."), "false discovery rate")
+  expect_equal(named("Tests were adjusted with Hochberg's method."), "Hochberg")
+  expect_equal(named("Pairwise comparisons used the \u0160id\u00e1k correction."), "\u0160id\u00e1k")
+  expect_equal(named("Contrasts were tested with Scheff\u00e9's method."), "Scheff\u00e9")
+  expect_equal(named("Multiple comparisons corrections were applied."), "")
+  expect_equal(named("The difference did not survive Bonferroni correction."), "Bonferroni")
+  # no correction, or no correction of the p-values
+  expect_equal(named("P-values were not corrected for multiple comparisons."), NA_character_)
+  expect_equal(named("We used t-tests which were not Bonferroni-corrected."), NA_character_)
+  expect_equal(named("We report p-values without Bonferroni correction."), NA_character_)
+  expect_equal(named("We used a Bonferroni-corrected alpha level of .0125."), NA_character_)
+  expect_equal(named("Tukey boxplots show the data."), NA_character_)
+  expect_equal(named("Participants differed, as Holm et al. (2010) found in a test."), NA_character_)
+  expect_equal(named("The groups differed."), NA_character_)
+  # a cited title in the reference list is no statement of the paper
+  p <- test_paper(c("The groups differed.", "Holm, S. (1979). A multiple test procedure."))
+  expect_equal(unname(.paper_names_correction(p)), "Holm")
+  p$text$kind <- c("sentence", "reference")
+  expect_equal(unname(.paper_names_correction(p)), NA_character_)
+})
