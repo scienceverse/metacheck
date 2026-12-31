@@ -690,6 +690,26 @@ stat_effect_size <- function(paper, llm = llm_use()) {
     has_p <- paste(eq$paper_id, eq$text_id) %in%
       paste(eq$paper_id, eq$text_id)[tolower(eq$lhs) %in% c("p", "p-value", "pvalue")]
     eq$kind[whole_t & !has_p & !eq$comp %in% c("<", "\u2264")] <- NA_character_
+    # nor is the subscript t of another symbol, which a converted text can hold
+    # as a separate letter: "R t = 1.35" (reproduction number), "ω t = .85"
+    # (omega total), "M t = .46" (88 rows in 13 articles, #995). It stays a
+    # test when its degrees of freedom or p value follow ("in group B t = 2.31,
+    # p = .03"), and after a longer word or unit ("LMM t = 0.99"). The s of
+    # "Student's t" is no symbol, also when its apostrophe was lost. When the
+    # sentence holds the same value after a "t" of its own too, both stay.
+    subscript_t <- function(k) {
+      # extract_eq() writes every minus sign as a hyphen
+      value <- gsub("-", "[-\u2212\u2013]\\s*", rx_esc(eq$rhs[k]), fixed = TRUE)
+      t_value <- paste0("t\\s*", rx_esc(eq$comp[k]), "\\s*", value, "(?!\\.?\\d)")
+      n_found <- function(rx) lengths(regmatches(
+        eq_text[k], gregexpr(paste0("(*UCP)", rx), eq_text[k], perl = TRUE)))
+      n_sub <- n_found(paste0(
+        "(?<![^\\s(\\[{,;:=])(?!s\\s)\\p{L}\\s+", t_value,
+        "(?![\\s,;(]*(?:df\\b|p\\b[^=<>\u2264\u2265.,;]{0,12}[=<>\u2264\u2265]))"))
+      n_sub > 0 && n_sub == n_found(paste0("(?<![\\p{L}\\p{N}])", t_value))
+    }
+    k <- which(eq$kind %in% "t-test" & is.na(eq$df) & !is.na(eq_text))
+    eq$kind[k[vapply(k, subscript_t, logical(1))]] <- NA_character_
     # the sentence, for the share of variance a model explains (build_rows())
     eq$sentence <- eq_text
     # process each sentence in turn (split preserves within-sentence row order),
