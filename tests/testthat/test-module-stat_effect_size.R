@@ -382,3 +382,40 @@ test_that("a test without an effect size is shown when its sentence is long (#95
     expect_match(.report_flagged_bullets(mo), "missing effect size, namely", fixed = TRUE, all = FALSE)
   }
 })
+
+test_that("the subscript t of another symbol is no t-test (#995)", {
+  no_test <- c("All other zones combined had a median R t <1 in every week.",
+               "The estimate was R t = 1.35 in week 3.",
+               "The estimate was R t = 0.64 (95% CrI 0.54-0.77).",
+               "Reliability was good (\u03b1 = .84, \u03c9 t = .85) in the sample.",
+               "The scales were reliable, \u03a9 t = .74 and \u03a9\u00a0t = .71, respectively.",
+               "Power was higher in this group (M t = -.31, 95% CI = [-.40, -.22]).",
+               "The logarithm fell in both years (r t = \u22120.41 and r t = \u22120.38).",
+               "The carrying capacity was set at N t = 1,000.")
+  mo <- module_run(test_paper(no_test), "stat_effect_size")
+  expect_equal(nrow(mo$table), 0)
+  expect_equal(mo$traffic_light, "na")
+
+  is_test <- c("The groups did not differ, t < 1.",
+               "The groups differed, t = 2.31.",
+               "The groups differed in condition B t = 2.31, p = .03.",
+               "The groups differed in condition B t = 2.31, df = 26, p = .03.",
+               "One station showed an increase (L t = \u22126.6, p adj = .0003).",
+               "The groups differed in condition B t(26) = 2.31.",
+               "The groups differed, Student's t = 2.31.",
+               "The groups differed, Welch\u2019s t = 2.31.",
+               "The groups differed, Student s t = 2.31.",
+               "Latency had no influence (LMM t = 0.99, N = 15).",
+               "It differed at 20 \u03bcm t = -8.19.")
+  t <- as.data.frame(module_run(test_paper(is_test), "stat_effect_size")$table)
+  expect_equal(t$text_id, seq_along(is_test))
+
+  # a real test in the same sentence stays, also with the same value or a
+  # value that begins with the same digits
+  both <- c("With \u03c9 t = .85, the groups differed, t = 2.31.",
+            "With \u03c9 t = .8, the groups differed, t = .85.")
+  t <- as.data.frame(module_run(test_paper(both), "stat_effect_size")$table)
+  expect_equal(t$test_text, c("t = 2.31", "t = .85"))
+  same <- "With \u03c9 t = .85, the groups differed, t = .85."
+  expect_true(nrow(module_run(test_paper(same), "stat_effect_size")$table) > 0)
+})
