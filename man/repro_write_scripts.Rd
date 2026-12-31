@@ -15,7 +15,8 @@ repro_write_scripts(
   writes_in_place = FALSE,
   replace_env_calls = FALSE,
   run_dirs = NULL,
-  prepend = NULL
+  prepend = NULL,
+  write = TRUE
 )
 }
 \arguments{
@@ -82,6 +83,10 @@ every script from \code{root}.}
 
 \item{prepend}{optional named list, by file name: lines to put at the top of a
 script, such as loading another script first (\code{.repro_run_after_lines()}).}
+
+\item{write}{if \code{FALSE}, no script is changed or written (nothing will run,
+because too little time is left), and the table says so: \code{script_path} is
+\code{NA}. \code{TRUE} is the default.}
 }
 \value{
 a data frame with \code{file_name}, \code{script_path} (absolute path written),

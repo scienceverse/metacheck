@@ -77,6 +77,9 @@
 #'   in R code are replaced, since packages are installed before the run, and such
 #'   a call would need the network (see `.repro_neutralise_env_calls()`).
 #'   `FALSE` (default) leaves them.
+#' @param write if `FALSE`, no script is changed or written (nothing will run,
+#'   because too little time is left), and the table says so: `script_path` is
+#'   `NA`. `TRUE` is the default.
 #' @returns a data frame with `file_name`, `script_path` (absolute path written),
 #'   `run_dir` (the working directory a run should use — always `root`),
 #'   `setwd_removed` (count of `setwd()`/`os.chdir()` calls replaced with a
@@ -110,7 +113,8 @@
 repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
                                 inject_libs = NULL, lang = "R",
                                 script_paths = NULL, writes_in_place = FALSE,
-                                replace_env_calls = FALSE, run_dirs = NULL, prepend = NULL) {
+                                replace_env_calls = FALSE, run_dirs = NULL, prepend = NULL,
+                                write = TRUE) {
   fnames <- names(code_text_list)
   plan_base <- if (!is.null(plan) && "file_name" %in% names(plan))
     tolower(basename(plan$file_name)) else character(0)
@@ -130,6 +134,18 @@ repro_write_scripts <- function(code_text_list, rewrite_list, plan, root,
       if (length(m) >= 1) return(plan$target_path[m[[1]]])
     }
     basename(fn)
+  }
+
+  # nothing will run: the same table, with no script changed or written
+  if (!isTRUE(write)) {
+    n <- length(code_text_list)
+    return(data.frame(file_name = as.character(fnames), script_path = rep(NA_character_, n), run_dir = rep(root, n),
+                      setwd_removed = rep(0L, n), env_calls_replaced = rep(0L, n),
+                      screen_calls_replaced = rep("", n), slashes_fixed = rep("", n),
+                      setwd_folder_removed = rep("", n), setwd_paths = rep("", n),
+                      lib_loc_removed = rep("", n), writes_redirected = rep("", n),
+                      family_replaced = rep(0L, n), family_detail = rep("", n),
+                      library_injected = rep(NA_character_, n)))
   }
 
   rows <- lapply(seq_along(code_text_list), function(i) {

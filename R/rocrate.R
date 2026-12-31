@@ -54,7 +54,8 @@
 # of its file as "metacheck:sourceFile"), as entities "#variable-<n>" that
 # link to their file by its @id. With `file_ids`, a variable whose file is
 # not among them is left out (a file FAIR_repo() did not copy). Returns the
-# entities (`entities`), their ids (`ids`) and their files' @ids (`file`).
+# entities (`entities`), their ids (`ids`), their files' @ids (`file`) and, by
+# such an @id, which of them are in that file (`of_file`).
 # The columns of a table without column names (data_check's table_kind "no
 # column names": "col_3" names no variable) are not written as variables;
 # `unnamed` gives, by the file's @id, how many columns such a file has.
@@ -79,7 +80,7 @@
     v[["metacheck:sourceFile"]] <- if (!is.na(file[i])) list(`@id` = file[i])
     c(list(`@id` = ids[i]), v)
   })
-  list(entities = entities, ids = ids, file = file,
+  list(entities = entities, ids = ids, file = file, of_file = split(seq_along(file), file),
        table = lapply(variables, function(v) v[["metacheck:table"]]),
        unnamed = unnamed)
 }
@@ -327,10 +328,11 @@
 # .rocrate_variables() gives them, `rows_of` the number of rows of each
 # table, named by its @id.
 .rocrate_table_fields <- function(id, vars, rows_of) {
-  mine <- vars$ids[vars$file %in% id]
+  at <- vars$of_file[[id]]
+  mine <- vars$ids[at]
   # the kind of table and its unit (data_check's .table_relations()), when
   # the file is one table: the sheets of a spreadsheet each have their own
-  table <- unique(vars$table[vars$file %in% id])
+  table <- unique(vars$table[at])
   table <- if (length(table) == 1) table[[1]]
   # a file whose columns have no names: said of the file, with their number
   if (!length(mine) && id %in% names(vars$unnamed))
