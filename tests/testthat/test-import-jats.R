@@ -1044,3 +1044,38 @@ test_that("read - Wiley: the text of a letter is read", {
   expect_equal(p$text$text, before$text$text)
   expect_equal(p$section$header, before$section$header)
 })
+
+test_that("read - JATS: a table in the OASIS (CALS) model, as Taylor & Francis writes it, is read with its cells", {
+  f <- withr::local_tempfile(fileext = ".xml")
+  writeLines(paste0(
+    "<article xmlns:oasis=\"http://www.niso.org/standards/z39-96/ns/oasis-exchange/table\" ",
+    "xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:mml=\"http://www.w3.org/1998/Math/MathML\">",
+    "<front><article-meta><title-group><article-title>Test</article-title></title-group></article-meta></front>",
+    "<body><sec><title>Results</title><p>See <xref ref-type=\"table\" rid=\"t0001\">Table 1</xref>.</p>",
+    "<table-wrap id=\"t0001\"><label>Table 1. </label><caption><p>Group means.</p></caption>",
+    "<oasis:table frame=\"topbot\"><oasis:tgroup cols=\"3\">",
+    "<oasis:colspec colnum=\"1\" colname=\"col1\"/><oasis:colspec colnum=\"2\" colname=\"col2\"/>",
+    "<oasis:colspec colnum=\"3\" colname=\"col3\"/>",
+    "<oasis:thead><oasis:row><oasis:entry colname=\"col1\">Group</oasis:entry>",
+    "<oasis:entry namest=\"col2\" nameend=\"col3\">Score &amp; <italic>SD</italic></oasis:entry></oasis:row></oasis:thead>",
+    "<oasis:tbody><oasis:row><oasis:entry morerows=\"1\" colname=\"col1\">Athletes</oasis:entry>",
+    "<oasis:entry colname=\"col2\">t(38) = 2.10</oasis:entry><oasis:entry colname=\"col3\">p = .042</oasis:entry></oasis:row>",
+    "<oasis:row><oasis:entry colname=\"col2\"><mml:math><mml:mi>x</mml:mi></mml:math></oasis:entry>",
+    "<oasis:entry colname=\"col3\"><ext-link xlink:href=\"https://osf.io/abcde\">data</ext-link></oasis:entry></oasis:row>",
+    "</oasis:tbody></oasis:tgroup></oasis:table>",
+    "<table-wrap-foot><fn><p>Note. A note.</p></fn></table-wrap-foot></table-wrap></sec></body></article>"), f)
+  expect_no_warning(p <- read(f))
+  expect_equal(nrow(p$table), 1)
+  expect_equal(p$table$contents[[1]], list(
+    c("Group", "Score & SD", "Score & SD"),
+    c("Athletes", "t(38) = 2.10", "p = .042"),
+    c("Athletes", "x", "data")))
+  expect_equal(p$table$header_rows, 1L)
+  expect_true("https://osf.io/abcde" %in% p$url$href)
+  expect_equal(nrow(text_search(p, "p = .042")), 1)
+  # a file without such a table is not changed
+  x <- xml2::read_xml("<article><body><table-wrap><table><tr><td>a</td></tr></table></table-wrap></body></article>")
+  before <- as.character(x)
+  .jats_cals_tables(x)
+  expect_equal(as.character(x), before)
+})
