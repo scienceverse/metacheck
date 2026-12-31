@@ -654,6 +654,44 @@
   NA_character_
 }
 
+#' Make the CALS tables of a JATS file XHTML tables
+#'
+#' JATS allows two table models: XHTML (`table`/`tr`/`td`), which most
+#' publishers use, and the OASIS Exchange (CALS) model
+#' (`oasis:table`/`oasis:tgroup`/`oasis:row`/`oasis:entry`), which Taylor &
+#' Francis uses. The cells are read from `tr` and `td`, so a table in the
+#' second model was read without any cell. Each `tgroup` is replaced by the
+#' XHTML table `.els_cals_to_xhtml()` makes of it; it then stands inside
+#' `oasis:table`, where the reader finds it as the table of its `table-wrap`.
+#' The elements have a namespace prefix, which `xml2::xml_ns_strip()` leaves,
+#' so the `tgroup` is written out, read again without prefixes, and put back.
+#'
+#' @param xml the JATS document; changed in place
+#' @returns NULL, invisibly
+#' @noRd
+.jats_cals_tables <- function(xml) {
+  tgs <- .xml_all(xml, "//table-wrap//*[local-name()='tgroup']")
+  if (!length(tgs)) return(invisible(NULL))
+  ns <- unclass(xml2::xml_ns(xml))
+  ns <- ns[!duplicated(names(ns)) & grepl("^[A-Za-z][A-Za-z0-9_.-]*$", names(ns)) & !grepl("^d[0-9]+$", names(ns))]
+  decl <- paste0(sprintf(" xmlns:%s=\"%s\"", names(ns), .tei_attr(ns)), collapse = "")
+  for (tg in tgs) {
+    txt <- as.character(tg)
+    # element names without prefix, as the reader knows them: oasis:entry is
+    # entry, mml:math is math. A "<" in the text of a cell is written "&lt;",
+    # so only tags are changed
+    txt <- gsub("<(/?)[A-Za-z][A-Za-z0-9_.-]*:(?=[A-Za-z])", "<\\1", txt, perl = TRUE)
+    # the prefixes of attributes (xlink:href) stay; the document's namespaces
+    # are declared on the tgroup, as the part written out can lack them
+    txt <- sub("^(<tgroup)((\\s+xmlns:[A-Za-z0-9_.-]+=(\"[^\"]*\"|'[^']*'))*)", paste0("\\1", decl), txt, perl = TRUE)
+    new <- tryCatch(xml2::read_xml(txt, options = "HUGE"), error = \(e) NULL)
+    if (is.null(new)) next
+    .els_cals_to_xhtml(new)
+    xml2::xml_replace(tg, new)
+  }
+  invisible(NULL)
+}
+
 #' Table cells, with row and column spans filled in
 #'
 #' @param table a JATS (XHTML) table element
@@ -1442,6 +1480,7 @@
 .jats_to_bibr12 <- function(xml_path, xml = NULL, input_format = "jats",
                             producer = "jats") {
   if (is.null(xml)) xml <- .xml_read_publisher(xml_path)
+  .jats_cals_tables(xml)
   # what the file declares beyond the text (12.6), read before the TEI
   # translation moves statement sections out of the body; the id maps only
   # matter for citations, which this plain text does not keep
