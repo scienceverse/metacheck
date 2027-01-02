@@ -254,6 +254,25 @@ test_that("the publication date of the header is stored (#716)", {
   expect_equal(.grobid_published_date(part), "2015-05")
 })
 
+test_that("the day on which the PDF was downloaded is not its publication date", {
+  tei <- function(when, line) {
+    xml2::read_xml(paste0("<TEI><teiHeader><fileDesc><publicationStmt><date type='published' when='", when,
+                          "'/></publicationStmt></fileDesc></teiHeader><text><body><p>Some text.</p>",
+                          "<note place='foot'><p>", line, "</p></note></body></text></TEI>"))
+  }
+  line <- "Downloaded from http://online.ucpress.edu/collabra/article-pdf/4/1/3/468229/100.pdf by Eindhoven University of Technology user on 15 January 2024"
+  expect_true(is.na(.grobid_published_date(tei("2024-01-15", line))))
+  # another date in the header is that of the publication
+  expect_equal(.grobid_published_date(tei("2018-01-26", line)), "2018-01-26")
+  # the same date without such a line, or in a sentence about something else
+  expect_equal(.grobid_published_date(tei("2024-01-15", "Published on 15 January 2024")), "2024-01-15")
+  expect_equal(.grobid_published_date(tei("2024-01-15", "Downloaded from the website.")), "2024-01-15")
+  expect_equal(.download_dates("Downloaded from http://a.b by guest on June 6, 2026"), "2026-06-06")
+  expect_equal(.download_dates("Downloaded from http://a.b by guest on\n 06 June 2026 x Downloaded on 7 May 2025"),
+               c("2026-06-06", "2025-05-07"))
+  expect_equal(.download_dates("No date"), character(0))
+})
+
 test_that("the notes below a table are read with its caption", {
   f <- withr::local_tempfile(fileext = ".tei.xml")
   writeLines(paste0(
