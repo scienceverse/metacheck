@@ -452,9 +452,13 @@
 #' (`sourceDesc//monogr/imprint`) or, without one, of the publication
 #' statement. Grobid writes it as a year, a year and month, or a full date.
 #'
+#' Some publishers print the day of the download on the PDF ("Downloaded from
+#' http://... by ... user on 16 June 2026"), and Grobid can take it for the
+#' publication date. A date that is also in such a line is not used.
+#'
 #' @param xml the TEI document
 #' @returns "YYYY", "YYYY-MM" or "YYYY-MM-DD", or NA when the header has no
-#'   such date or it has another form
+#'   such date, it has another form, or it is the day of the download
 #' @noRd
 .grobid_published_date <- function(xml) {
   for (xpath in c("//teiHeader//sourceDesc//monogr/imprint/date[@type='published']",
@@ -462,9 +466,30 @@
     node <- .xml_first(xml, xpath)
     if (inherits(node, "xml_missing")) next
     when <- trimws(xml2::xml_attr(node, "when"))
-    if (!is.na(when) && grepl("^[12][0-9]{3}(-[01][0-9](-[0-3][0-9])?)?$", when)) return(when)
+    if (!is.na(when) && grepl("^[12][0-9]{3}(-[01][0-9](-[0-3][0-9])?)?$", when) &&
+        !when %in% .download_dates(xml2::xml_text(xml))) return(when)
   }
   NA_character_
+}
+
+#' The days of download that a publisher printed on a PDF
+#'
+#' @param text the text of the document
+#' @returns the dates in lines such as "Downloaded from http://... on 16 June
+#'   2026" or "... on June 16, 2026", as "YYYY-MM-DD"; character(0) without any
+#' @noRd
+.download_dates <- function(text) {
+  months <- paste(month.name, collapse = "|")
+  dmy <- paste0("([0-3]?[0-9]) (", months, "),? ([12][0-9]{3})")
+  mdy <- paste0("(", months, ") ([0-3]?[0-9]),? ([12][0-9]{3})")
+  text <- gsub("\\s+", " ", text)
+  lines <- regmatches(text, gregexpr(paste0("Downloaded (from|by|on) .{0,300}?(", dmy, "|", mdy, ")"),
+                                     text, perl = TRUE))[[1]]
+  date <- sub(paste0("^.*?(", dmy, "|", mdy, ")$"), "\\1", lines, perl = TRUE)
+  first_day <- grepl("^[0-9]", date)
+  day <- ifelse(first_day, sub(" .*$", "", date), gsub("^[A-Za-z]+ |,? [0-9]{4}$", "", date))
+  month <- match(gsub("[^A-Za-z]", "", date), month.name)
+  unique(sprintf("%s-%02d-%02d", sub("^.*([0-9]{4})$", "\\1", date), month, as.integer(day)))
 }
 
 #' An ISO 8601 date and time as the UTC "YYYY-MM-DDTHH:MM:SSZ" of bibr 12.x
