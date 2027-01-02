@@ -1,7 +1,7 @@
 # A snapshot of the public registrations on the OSF, so metacheck can look
 # registrations up without asking the OSF each time, and as a lasting copy.
 # Made with the OSF API (v2/registrations), 100 registrations a request and
-# without a personal token, identified as metacheck. An earlier download, up
+# without a personal token or a name of our own. An earlier download, up
 # to 25 May 2024 (registration_data.RData: a list with a data frame of 10
 # registrations for each page), gives the registrations that the OSF no
 # longer lists.
@@ -54,6 +54,9 @@ sample_count <- function(text) asNamespace("metacheck")$.prereg_sample_count(tex
 # it adds those made since. It does not see later changes to registrations
 # that are already here (withdrawn, edited, embargo ended): for those, fetch
 # everything again into an empty api folder.
+# No User-Agent of our own in any request here, as in metacheck's own OSF
+# requests (.osf_headers()): since 24 December 2026 the OSF refuses (403) every
+# request whose User-Agent contains "metacheck".
 if (step %in% c("fetch", "update")) {
   passes <- list(new = c("2024-05-25", "2100-01-01"), old = c("2000-01-01", "2024-05-26"))
   # pages fetched before contributors and identifiers were asked for are
@@ -67,7 +70,6 @@ if (step %in% c("fetch", "update")) {
   max_pages <- if (length(args) > 1) as.integer(args[2]) else Inf
   get_page <- function(url) {
     httr2::request(url) |>
-      httr2::req_user_agent("metacheck (https://www.scienceverse.org/metacheck/)") |>
       httr2::req_retry(max_tries = 40, backoff = \(i) min(30 * i, 900), retry_on_failure = TRUE,
                        is_transient = \(resp) httr2::resp_status(resp) %in% c(429, 500, 502, 503, 504)) |>
       httr2::req_timeout(300) |>
@@ -138,7 +140,6 @@ if (step == "templates") {
     path <- file.path(out, paste0(id, ".json"))
     if (file.exists(path)) next
     resp <- httr2::request(paste0("https://api.osf.io/v2/schemas/registrations/", id, "/")) |>
-      httr2::req_user_agent("metacheck (https://www.scienceverse.org/metacheck/)") |>
       httr2::req_retry(max_tries = 10, retry_on_failure = TRUE,
                        is_transient = \(resp) httr2::resp_status(resp) %in% c(429, 500, 502, 503, 504)) |>
       httr2::req_perform()
@@ -168,7 +169,6 @@ if (step == "contributors") {
       url <- paste0("https://api.osf.io/v2/registrations/", r$id, "/contributors/?page%5Bsize%5D=100")
       while (!is.null(url)) {
         resp <- httr2::request(url) |>
-          httr2::req_user_agent("metacheck (https://www.scienceverse.org/metacheck/)") |>
           httr2::req_retry(max_tries = 10, retry_on_failure = TRUE,
                            is_transient = \(resp) httr2::resp_status(resp) %in% c(429, 500, 502, 503, 504)) |>
           httr2::req_error(is_error = \(resp) !httr2::resp_status(resp) %in% c(200, 403, 404, 410)) |>
