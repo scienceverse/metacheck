@@ -2154,7 +2154,13 @@ if (step == "update") {
   in_table <- function(code, number) code %in% public$id | number %in% public$AP_number
 
   # 1. the backup's PDFs not looked at before, oldest first
-  m <- tryCatch(jsonlite::fromJSON("https://archive.org/metadata/aspredicted"), error = \(e) NULL)
+  # (the list is over 15 MB and often takes more than a minute to arrive)
+  m <- tryCatch(httr2::request("https://archive.org/metadata/aspredicted") |>
+                  httr2::req_user_agent(ua) |> httr2::req_timeout(900) |>
+                  httr2::req_retry(max_tries = 4, retry_on_failure = TRUE, backoff = \(i) 60 * i,
+                                   is_transient = \(resp) httr2::resp_status(resp) %in% c(429, 500, 502, 503, 504)) |>
+                  httr2::req_perform() |> httr2::resp_body_string() |> jsonlite::fromJSON(),
+                error = \(e) { log_line("the Internet Archive's list:", conditionMessage(e)); NULL })
   if (!is.data.frame(m$files)) stop("the Internet Archive gave no list of the backup's files")
   files <- m$files[grepl("^[^/]+\\.pdf$", m$files$name), c("name", "mtime")]
   files$stem <- sub("\\.pdf$", "", files$name)
